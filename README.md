@@ -6,6 +6,8 @@ Multi-agent AI back office for **Tactics Solutions**, an independent advisory, t
 
 ## Business Functions & Agent Capabilities
 
+![TS-Office Business Function Map](docs/assets/ts-office-business-map.jpg)
+
 TS-Office automates back-office workflows across 11 specialised agents (each in its own container, governed by `L0`-`L3` autonomy levels in [config/autonomy.yaml](config/autonomy.yaml)):
 
 | # | Agent | Business Functions |
