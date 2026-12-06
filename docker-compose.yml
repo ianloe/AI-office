@@ -1,0 +1,508 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ts_office}
+      POSTGRES_USER: ${POSTGRES_USER:-ts_office}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_postgres_password}
+      TZ: Asia/Singapore
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ts_office} -d ${POSTGRES_DB:-ts_office}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      TZ: Asia/Singapore
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+
+  mcp-gateway:
+    build:
+      context: .
+      dockerfile: services/mcp_gateway/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    volumes:
+      - ./config:/app/config
+      - ./docs/agents:/app/docs/agents
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  approval-gateway:
+    build:
+      context: .
+      dockerfile: services/approval_gateway/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    volumes:
+      - ./config:/app/config
+      - ./docs/agents:/app/docs/agents
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: services/dashboard/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    volumes:
+      - ./config:/app/config
+      - ./docs/agents:/app/docs/agents
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+
+  espocrm-db:
+    image: mariadb:11
+    profiles: ["crm"]
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-change_me_mariadb_root}
+      MARIADB_DATABASE: espocrm
+      MARIADB_USER: espocrm
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:-change_me_mariadb_pass}
+      TZ: Asia/Singapore
+    volumes:
+      - espocrm_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+
+  espocrm:
+    image: espocrm/espocrm:latest
+    profiles: ["crm"]
+    environment:
+      ESPOCRM_DATABASE_HOST: espocrm-db
+      ESPOCRM_DATABASE_USER: espocrm
+      ESPOCRM_DATABASE_PASSWORD: ${MARIADB_PASSWORD:-change_me_mariadb_pass}
+      ESPOCRM_DATABASE_NAME: espocrm
+      ESPOCRM_SITE_URL: http://localhost:8081
+      TZ: Asia/Singapore
+    volumes:
+      - espocrm_data:/var/www/html
+    ports:
+      - "8081:80"
+    depends_on:
+      espocrm-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/api/v1/App/user"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_grafana}
+      TZ: Asia/Singapore
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+
+  agent-orchestrator:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.orchestrator.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-enquiry:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.enquiry.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-crm:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.crm.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-scheduler:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.scheduler.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-finance:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.finance.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-proposals:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.proposals.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-training-ops:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.training_ops.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-content:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.content.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-research:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.research.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-knowledge:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.knowledge.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+      approval-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+  agent-governance:
+    build:
+      context: .
+      dockerfile: agents/Dockerfile.agent
+      args:
+        AGENT_APP: agents.governance.main:app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Singapore
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ts_internal
+      - ts_egress
+
+volumes:
+  postgres_data:
+  redis_data:
+  espocrm_db_data:
+  espocrm_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  ts_internal:
+    driver: bridge
+  ts_egress:
+    driver: bridge

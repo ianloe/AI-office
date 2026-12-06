@@ -1,0 +1,70 @@
+# Autonomy Levels:
+# L0: Draft only (stored in approval queue; no external side effects)
+# L1: Act after explicit human approval (Telegram / Dashboard)
+# L2: Act then notify Ian
+# L3: Fully autonomous (internal low-risk actions only)
+
+default_level: L0
+
+agents:
+  orchestrator:
+    route_task: L2
+    daily_briefing: L2
+    weekly_summary: L2
+    send_direct_message_to_ian: L2
+
+  enquiry:
+    read_inbox: L3
+    classify_enquiry: L3
+    draft_reply: L0
+    send_reply: L1
+
+  scheduler:
+    read_calendar: L3
+    propose_slots: L0
+    send_calendar_invite: L1
+    reschedule_external: L1
+
+  crm:
+    read_crm: L3
+    upsert_contact_or_org: L1
+    log_interaction: L2
+    flag_stale_deal: L2
+
+  finance:
+    read_accounting: L3
+    draft_quote_or_invoice: L0
+    send_invoice: L1
+    draft_overdue_chaser: L0
+    send_overdue_chaser: L1
+    log_expense: L1
+
+  proposals:
+    draft_proposal: L0
+    draft_sow: L0
+    send_proposal: L1
+
+  training_ops:
+    process_registration: L1
+    send_joining_instructions: L1
+    draft_certificate: L0
+    send_feedback_form: L1
+
+  content:
+    draft_linkedin_post: L0
+    draft_newsletter: L0
+    publish_content: L0 # Never auto-posts
+
+  research:
+    web_research: L3
+    pre_meeting_brief: L2
+    regulatory_watch: L2
+
+  governance:
+    audit_review: L3
+    pause_agent: L2
+    alert_ian: L2
+
+  knowledge:
+    index_document: L3
+    file_to_drive: L1

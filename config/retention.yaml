@@ -1,0 +1,15 @@
+# Singapore PDPA aligned data retention policy
+retention_days:
+  raw_inbound_emails: 90
+  audit_events: 365
+  task_records: 365
+  financial_records: 1825 # 5 years statutory requirement
+  approval_records: 365
+  agent_heartbeats: 30
+
+pii_redaction:
+  enabled: true
+  redact_patterns:
+    - nric_fin
+    - bank_account
+    - credit_card

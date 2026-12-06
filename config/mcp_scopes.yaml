@@ -1,0 +1,69 @@
+# Least-privilege tool allow-lists enforced by mcp-gateway.
+# External write/send tools marked requires_approval: true cannot execute without an approval_token.
+
+tools:
+  email.list_unread:
+    requires_approval: false
+  email.read_message:
+    requires_approval: false
+  email.send:
+    requires_approval: true
+  calendar.list_events:
+    requires_approval: false
+  calendar.create_event:
+    requires_approval: true
+  crm.search:
+    requires_approval: false
+  crm.upsert_record:
+    requires_approval: true
+  crm.log_note:
+    requires_approval: false
+  drive.list_files:
+    requires_approval: false
+  drive.upload_file:
+    requires_approval: true
+  accounting.list_invoices:
+    requires_approval: false
+  accounting.create_draft_invoice:
+    requires_approval: true
+  accounting.log_expense:
+    requires_approval: true
+  web.fetch_url:
+    requires_approval: false
+
+agent_scopes:
+  orchestrator: []
+  enquiry:
+    - email.list_unread
+    - email.read_message
+    - email.send
+  scheduler:
+    - calendar.list_events
+    - calendar.create_event
+    - email.send
+  crm:
+    - crm.search
+    - crm.upsert_record
+    - crm.log_note
+  finance:
+    - accounting.list_invoices
+    - accounting.create_draft_invoice
+    - accounting.log_expense
+    - email.send
+  proposals:
+    - drive.list_files
+    - drive.upload_file
+    - crm.search
+  training_ops:
+    - email.send
+    - calendar.list_events
+    - drive.list_files
+    - drive.upload_file
+  content:
+    - drive.list_files
+  research:
+    - web.fetch_url
+  governance: []
+  knowledge:
+    - drive.list_files
+    - drive.upload_file

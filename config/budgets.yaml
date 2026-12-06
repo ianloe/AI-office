@@ -1,0 +1,44 @@
+# Per-agent daily and monthly token & SGD caps
+currency: SGD
+
+defaults:
+  daily_sgd_cap: 5.00
+  monthly_sgd_cap: 100.00
+  daily_token_cap: 250000
+  max_requests_per_minute: 20
+
+agents:
+  orchestrator:
+    daily_sgd_cap: 8.00
+    monthly_sgd_cap: 160.00
+    daily_token_cap: 400000
+  enquiry:
+    daily_sgd_cap: 5.00
+    monthly_sgd_cap: 100.00
+  scheduler:
+    daily_sgd_cap: 3.00
+    monthly_sgd_cap: 60.00
+  crm:
+    daily_sgd_cap: 4.00
+    monthly_sgd_cap: 80.00
+  finance:
+    daily_sgd_cap: 4.00
+    monthly_sgd_cap: 80.00
+  proposals:
+    daily_sgd_cap: 10.00
+    monthly_sgd_cap: 200.00
+  training_ops:
+    daily_sgd_cap: 4.00
+    monthly_sgd_cap: 80.00
+  content:
+    daily_sgd_cap: 6.00
+    monthly_sgd_cap: 120.00
+  research:
+    daily_sgd_cap: 8.00
+    monthly_sgd_cap: 160.00
+  governance:
+    daily_sgd_cap: 10.00
+    monthly_sgd_cap: 200.00
+  knowledge:
+    daily_sgd_cap: 4.00
+    monthly_sgd_cap: 80.00

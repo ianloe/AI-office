@@ -1,0 +1,26 @@
+practice:
+  name: "Tactics Solutions"
+  principal: "Ian Loe"
+  timezone: "Asia/Singapore"
+  language: "en-GB"
+  prohibit_em_dash: true
+
+financial:
+  default_currency: "SGD"
+  overseas_currency: "USD"
+  gst_rate: 0.09
+  document_page_size: "A4"
+
+llm:
+  default_provider: "anthropic"
+  default_model: "claude-sonnet-4-6"
+  governance_provider: "openai"
+  governance_model: "gpt-4o"
+  max_tokens_per_call: 4096
+  temperature: 0.2
+
+schedules:
+  daily_briefing_sgt: "07:30"
+  weekly_summary_day: "Friday"
+  weekly_summary_sgt: "16:30"
+  stale_deal_days: 14
