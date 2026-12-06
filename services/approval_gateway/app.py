@@ -227,7 +227,7 @@ def create_app(
             "status": ApprovalStatus.PENDING.value,
             "reviewer": None,
             "review_note": None,
-            "approval_token": None,
+            "approval_token": None,  # nosec B105
             "expires_at": expires_at.isoformat(),
             "created_at": now.isoformat(),
             "resolved_at": None,

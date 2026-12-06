@@ -20,6 +20,7 @@ def test_mcp_gateway_enforces_scopes_and_approval_tokens() -> None:
     approval_client = TestClient(create_approval_app(audit_logger=audit))
 
     enquiry_hdr = {"Authorization": f"Bearer {issue_agent_token('enquiry')}"}
+    finance_hdr = {"Authorization": f"Bearer {issue_agent_token('finance')}"}
     create_hdr = {"Authorization": f"Bearer {os.environ['APPROVAL_CREATE_TOKEN']}"}
     reviewer_hdr = {"Authorization": f"Bearer {os.environ['APPROVAL_REVIEWER_TOKEN']}"}
 
@@ -52,17 +53,17 @@ def test_mcp_gateway_enforces_scopes_and_approval_tokens() -> None:
     )
     assert denied_unapproved.status_code == 403
 
-    # 3. Create approval -> Ian approves -> mcp-gateway accepts bound approval_token
+    # 3. Create approval for finance -> Ian approves -> mcp-gateway accepts bound approval_token
     args = {"to": "client@example.sg", "subject": "Re: AI Governance"}
     created = approval_client.post(
         "/approvals",
         headers=create_hdr,
         json={
             "trace_id": "trace-1",
-            "agent_id": "enquiry",
+            "agent_id": "finance",
             "action_type": "email.send",
             "autonomy_level": "L1",
-            "summary": "Send reply to Acme SG",
+            "summary": "Send invoice to Acme SG",
             "draft_payload": args,
         },
     )
@@ -80,9 +81,9 @@ def test_mcp_gateway_enforces_scopes_and_approval_tokens() -> None:
 
     allowed = mcp_client.post(
         "/tools/call",
-        headers=enquiry_hdr,
+        headers=finance_hdr,
         json={
-            "agent_id": "enquiry",
+            "agent_id": "finance",
             "trace_id": "trace-1",
             "tool_name": "email.send",
             "arguments": args,

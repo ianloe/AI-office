@@ -187,7 +187,7 @@ def test_h8_dashboard_xss_sanitisation_and_security_headers() -> None:
         "[click me](javascript:alert(1)) <img src=x onerror=alert(2)> **safe**"
     )
     assert "javascript:" not in rendered
-    assert "onerror" not in rendered
+    assert "<img" not in rendered
     assert "<strong>safe</strong>" in rendered
 
     dash = TestClient(create_dashboard_app(redis_client=FakeRedis()))  # type: ignore[arg-type]

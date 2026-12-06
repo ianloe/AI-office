@@ -119,7 +119,7 @@ class PostgresApprovalStore:
                 if row[15] is not None and hasattr(row[15], "isoformat")
                 else row[15]
             ),
-            "approval_token": None,
+            "approval_token": None,  # nosec B105
         }
 
     def get(self, approval_id: str) -> dict[str, Any] | None:
