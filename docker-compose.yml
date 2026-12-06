@@ -69,8 +69,8 @@ services:
     <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       MCP_GATEWAY_TOKEN_SECRET: ${MCP_GATEWAY_TOKEN_SECRET:?MCP_GATEWAY_TOKEN_SECRET is required}
       APPROVAL_GATEWAY_SECRET: ${APPROVAL_GATEWAY_SECRET:?APPROVAL_GATEWAY_SECRET is required}
       EMAIL_BACKEND: ${EMAIL_BACKEND:-mock}
@@ -115,8 +115,8 @@ services:
     <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       APPROVAL_GATEWAY_SECRET: ${APPROVAL_GATEWAY_SECRET:?APPROVAL_GATEWAY_SECRET is required}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
       APPROVAL_REVIEWER_TOKEN: ${APPROVAL_REVIEWER_TOKEN:?APPROVAL_REVIEWER_TOKEN is required}
@@ -146,8 +146,8 @@ services:
     <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       APPROVAL_REVIEWER_TOKEN: ${APPROVAL_REVIEWER_TOKEN:?APPROVAL_REVIEWER_TOKEN is required}
       DASHBOARD_ADMIN_PASSWORD_HASH: ${DASHBOARD_ADMIN_PASSWORD_HASH:?DASHBOARD_ADMIN_PASSWORD_HASH is required}
       DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?DASHBOARD_SESSION_SECRET is required}
@@ -273,8 +273,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_ORCHESTRATOR:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -313,8 +313,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_ENQUIRY:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -353,8 +353,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_CRM:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -393,8 +393,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_SCHEDULER:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -433,8 +433,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_FINANCE:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -473,8 +473,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_PROPOSALS:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -513,8 +513,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_TRAINING_OPS:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -553,8 +553,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_CONTENT:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -593,8 +593,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_RESEARCH:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -631,8 +631,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_KNOWLEDGE:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
@@ -666,8 +666,8 @@ services:
       GOVERNANCE_API_KEY: ${GOVERNANCE_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ts_office}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-ts_office}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
     volumes:
       - ./config:/app/config:ro

@@ -43,9 +43,7 @@ p.write_text(text)
 }
 
 replace_var "POSTGRES_PASSWORD" "${PG_PASS}"
-replace_var "DATABASE_URL" "postgresql://ts_office:${PG_PASS}@postgres:5432/ts_office"
 replace_var "REDIS_PASSWORD" "${REDIS_PASS}"
-replace_var "REDIS_URL" "redis://:${REDIS_PASS}@redis:6379/0"
 replace_var "MCP_GATEWAY_TOKEN_SECRET" "${MCP_SECRET}"
 replace_var "APPROVAL_GATEWAY_SECRET" "${APPROVAL_SECRET}"
 replace_var "BUS_SIGNING_SECRET" "${BUS_SECRET}"
