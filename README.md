@@ -2,7 +2,7 @@
 
 # TS-Office
 
-Multi-agent AI back office for **Tactics Solutions** (Singapore), an independent advisory, training, and speaking practice run by Ian Loe. Runs entirely from Docker Compose with strict least-privilege tool access, human-in-the-loop approvals, and independent governance auditing.
+Multi-agent AI back office for **Tactics Solutions**, an independent advisory, training, and speaking practice based in Singapore. Runs entirely from Docker Compose with strict least-privilege tool access, human-in-the-loop approvals, and independent governance auditing.
 
 ## Business Functions & Agent Capabilities
 
