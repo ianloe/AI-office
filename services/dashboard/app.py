@@ -10,6 +10,7 @@ import httpx
 import redis
 from fastapi import FastAPI, Response
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from services.dashboard.admin import create_admin_router
@@ -32,6 +33,9 @@ def create_app(
     r_client = redis_client
 
     application = FastAPI(title="TS-Office Dashboard", version="0.1.0")
+    assets_dir = Path("docs/assets").resolve()
+    if assets_dir.exists():
+        application.mount("/static", StaticFiles(directory=str(assets_dir)), name="static")
     application.include_router(
         create_admin_router(config_dir=config_dir, skills_dir=skills_dir, env_file=env_file)
     )
@@ -136,6 +140,10 @@ def create_app(
   </style>
 </head>
 <body>
+  <div style="margin-bottom: 1.5rem;">
+    <img src="/static/ts-office-banner.jpg" alt="TS-Office Multi-Agent AI Back Office"
+         style="width: 100%; max-height: 220px; object-fit: cover; border-radius: 10px;" />
+  </div>
   <header>
     <div>
       <h1>TS-Office Control Centre</h1>
@@ -229,6 +237,10 @@ def create_app(
   </style>
 </head>
 <body>
+  <div style="margin-bottom: 1.5rem;">
+    <img src="/static/ts-office-banner.jpg" alt="TS-Office Multi-Agent AI Back Office"
+         style="width: 100%; max-height: 220px; object-fit: cover; border-radius: 10px;" />
+  </div>
   <header>
     <div>
       <h1>TS-Office Administrative Console</h1>

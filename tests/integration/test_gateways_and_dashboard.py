@@ -85,7 +85,10 @@ def test_dashboard_health_and_pause_controls() -> None:
     client = TestClient(create_dashboard_app(redis_client=fake_redis))  # type: ignore[arg-type]
 
     assert client.get("/health").status_code == 200
-    assert "TS-Office Control Centre" in client.get("/").text
+    home_html = client.get("/").text
+    assert "TS-Office Control Centre" in home_html
+    assert "/static/ts-office-banner.jpg" in home_html
+    assert client.get("/static/ts-office-banner.jpg").status_code == 200
 
     assert client.post("/control/pause-all").json()["paused_all"] is True
     assert client.get("/api/overview").json()["paused_all"] is True

@@ -130,8 +130,8 @@ def create_admin_router(
     @router.get("/llm-config")
     async def get_llm_config() -> dict[str, Any]:
         cfg = get_settings(cfg_dir)
-        op_key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("OPENAI_API_KEY", "")
-        gov_key = os.getenv("GOVERNANCE_API_KEY", "")
+        op_key: str = os.getenv("ANTHROPIC_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
+        gov_key: str = os.getenv("GOVERNANCE_API_KEY") or ""
         return {
             "llm_provider": cfg.llm_provider,
             "llm_model": cfg.llm_model,
