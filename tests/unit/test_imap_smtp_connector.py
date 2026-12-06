@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
@@ -92,19 +93,18 @@ def test_admin_console_email_config(tmp_path: Path) -> None:
     (cfg_dir / "settings.yaml").write_text("practice:\n  timezone: Asia/Singapore\n")
     skills_dir = tmp_path / "skills"
     skills_dir.mkdir()
-    env_file = tmp_path / ".env"
-    env_file.write_text("")
-
     app = create_app(
         redis_client=FakeRedis(),  # type: ignore[arg-type]
         config_dir=cfg_dir,
         skills_dir=skills_dir,
-        env_file=env_file,
+        admin_enabled=True,
     )
     client = TestClient(app)
+    hdrs = {"Authorization": f"Bearer {os.environ['APPROVAL_REVIEWER_TOKEN']}"}
 
     res = client.post(
         "/api/admin/email-config",
+        headers=hdrs,
         json={
             "email_backend": "imap_smtp",
             "imap_host": "imap.ionos.com",
@@ -113,7 +113,6 @@ def test_admin_console_email_config(tmp_path: Path) -> None:
             "smtp_port": 587,
             "smtp_use_starttls": True,
             "email_username": "ian@tacticssolutions.sg",
-            "email_password": "ionos-secret-password",
             "email_from_name": "Ian Loe",
             "email_from_address": "ian@tacticssolutions.sg",
         },
@@ -122,6 +121,4 @@ def test_admin_console_email_config(tmp_path: Path) -> None:
     cfg = res.json()["config"]
     assert cfg["imap_host"] == "imap.ionos.com"
     assert cfg["smtp_host"] == "smtp.ionos.com"
-    assert "word" in cfg["email_password_masked"]
-    assert "ionos-secret-password" not in cfg["email_password_masked"]
-    assert "IMAP_HOST=imap.ionos.com" in env_file.read_text(encoding="utf-8")
+    assert isinstance(cfg["email_password_configured"], bool)

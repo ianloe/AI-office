@@ -13,6 +13,7 @@ from agents.research.agent import ResearchAgent
 from services.approval_gateway.app import create_app as create_approval_app
 from services.mcp_gateway.app import create_app as create_mcp_app
 from services.mcp_gateway.connectors import ConnectorState, build_stateful_handlers
+from services.mcp_gateway.tokens import issue_agent_token
 from tests.unit.test_budgets_and_bus import FakeRedis
 
 from ts_agent_core.audit import InMemoryAuditLogger
@@ -84,6 +85,7 @@ async def test_phase4_content_research_knowledge_and_governance() -> None:
         ),
         audit_logger=audit,
         mcp_http=mcp_http,
+        mcp_agent_token=issue_agent_token("research"),
     )
     res_brief = await research_agent.run_task(
         TaskMessage(

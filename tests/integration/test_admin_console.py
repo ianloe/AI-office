@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -22,52 +23,49 @@ def test_admin_console_llm_config_and_markdown_skills(tmp_path: Path) -> None:
         "# Enquiry Agent\n\n| Key | Value |\n|---|---|\n| Level | L0 |\n",
         encoding="utf-8",
     )
-    env_file = tmp_path / ".env"
-    env_file.write_text("ANTHROPIC_API_KEY=sk-ant-old-key-1234\n", encoding="utf-8")
 
     app = create_app(
         redis_client=FakeRedis(),  # type: ignore[arg-type]
         config_dir=cfg_dir,
         skills_dir=skills_dir,
-        env_file=env_file,
+        admin_enabled=True,
     )
     client = TestClient(app)
+    hdrs = {"Authorization": f"Bearer {os.environ['APPROVAL_REVIEWER_TOKEN']}"}
 
-    assert client.get("/admin").status_code == 200
+    assert client.get("/admin", headers=hdrs).status_code == 200
 
-    # Update LLM URL, model, and API keys
+    # Update allow-listed LLM URL and model (no API keys written via UI)
     upd = client.post(
         "/api/admin/llm-config",
+        headers=hdrs,
         json={
             "llm_provider": "openai",
             "llm_model": "gpt-4.1",
-            "llm_base_url": "https://proxy.example.sg/v1",
-            "llm_api_key": "sk-new-operational-9999",
+            "llm_base_url": "https://api.openai.com/v1",
             "governance_llm_provider": "anthropic",
             "governance_llm_model": "claude-sonnet-4-6",
             "governance_llm_base_url": "https://api.anthropic.com",
-            "governance_api_key": "sk-gov-secret-7777",
         },
     )
     assert upd.status_code == 200
     data = upd.json()["config"]
-    assert data["llm_base_url"] == "https://proxy.example.sg/v1"
+    assert data["llm_base_url"] == "https://api.openai.com/v1"
     assert data["llm_model"] == "gpt-4.1"
-    assert "9999" in data["llm_api_key_masked"]
-    assert "sk-new-operational-9999" not in data["llm_api_key_masked"]
-    assert "OPENAI_API_KEY=sk-new-operational-9999" in env_file.read_text(encoding="utf-8")
+    assert isinstance(data["llm_api_key_configured"], bool)
 
     # Skills list & formatted Markdown rendering
-    skills = client.get("/api/admin/skills").json()["skills"]
+    skills = client.get("/api/admin/skills", headers=hdrs).json()["skills"]
     assert skills == ["01_enquiry.md"]
 
-    skill_doc = client.get("/api/admin/skills/01_enquiry.md").json()
+    skill_doc = client.get("/api/admin/skills/01_enquiry.md", headers=hdrs).json()
     assert "<h1>Enquiry Agent</h1>" in skill_doc["rendered_html"]
     assert "<table>" in skill_doc["rendered_html"]
 
     # Edit skill & verify rendered HTML updates
     put_res = client.put(
         "/api/admin/skills/01_enquiry.md",
+        headers=hdrs,
         json={"content": "## Updated Skill\n\n- British English only\n"},
     )
     assert put_res.status_code == 200
@@ -75,5 +73,5 @@ def test_admin_console_llm_config_and_markdown_skills(tmp_path: Path) -> None:
     assert "<li>British English only</li>" in put_res.json()["rendered_html"]
 
     # Path traversal blocked
-    bad_res = client.get("/api/admin/skills/..%2Fsettings.yaml")
+    bad_res = client.get("/api/admin/skills/..%2Fsettings.yaml", headers=hdrs)
     assert bad_res.status_code in (400, 404)

@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ts_office}
       POSTGRES_USER: ${POSTGRES_USER:-ts_office}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_postgres_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       TZ: Asia/Singapore
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -22,7 +22,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
     environment:
       TZ: Asia/Singapore
     volumes:
@@ -30,7 +30,7 @@ services:
     ports:
       - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -42,16 +42,35 @@ services:
     build:
       context: .
       dockerfile: services/mcp_gateway/Dockerfile
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_GATEWAY_TOKEN_SECRET: ${MCP_GATEWAY_TOKEN_SECRET:?MCP_GATEWAY_TOKEN_SECRET is required}
+      APPROVAL_GATEWAY_SECRET: ${APPROVAL_GATEWAY_SECRET:?APPROVAL_GATEWAY_SECRET is required}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-mock}
+      IMAP_HOST: ${IMAP_HOST:-imap.ionos.com}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      SMTP_HOST: ${SMTP_HOST:-smtp.ionos.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USE_STARTTLS: ${SMTP_USE_STARTTLS:-true}
+      EMAIL_USERNAME: ${EMAIL_USERNAME:-}
+      EMAIL_PASSWORD: ${EMAIL_PASSWORD:-}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Ian Loe (Tactics Solutions)}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REFRESH_TOKEN: ${GOOGLE_REFRESH_TOKEN:-}
+      CRM_BASE_URL: ${CRM_BASE_URL:-http://espocrm:80}
+      CRM_API_KEY: ${CRM_API_KEY:-}
+      ACCOUNTING_BACKEND: ${ACCOUNTING_BACKEND:-mock}
+      XERO_CLIENT_ID: ${XERO_CLIENT_ID:-}
+      XERO_CLIENT_SECRET: ${XERO_CLIENT_SECRET:-}
+      XERO_TENANT_ID: ${XERO_TENANT_ID:-}
     volumes:
-      - ./config:/app/config
-      - ./docs/agents:/app/docs/agents
+      - ./config:/app/config:ro
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,16 +90,20 @@ services:
     build:
       context: .
       dockerfile: services/approval_gateway/Dockerfile
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      APPROVAL_GATEWAY_SECRET: ${APPROVAL_GATEWAY_SECRET:?APPROVAL_GATEWAY_SECRET is required}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+      APPROVAL_REVIEWER_TOKEN: ${APPROVAL_REVIEWER_TOKEN:?APPROVAL_REVIEWER_TOKEN is required}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_CHAT_ID: ${TELEGRAM_ALLOWED_CHAT_ID:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:?TELEGRAM_WEBHOOK_SECRET is required}
     volumes:
-      - ./config:/app/config
-      - ./docs/agents:/app/docs/agents
+      - ./config:/app/config:ro
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"
     depends_on:
       postgres:
         condition: service_healthy
@@ -100,16 +123,19 @@ services:
     build:
       context: .
       dockerfile: services/dashboard/Dockerfile
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      APPROVAL_REVIEWER_TOKEN: ${APPROVAL_REVIEWER_TOKEN:?APPROVAL_REVIEWER_TOKEN is required}
+      DASHBOARD_ADMIN_PASSWORD_HASH: ${DASHBOARD_ADMIN_PASSWORD_HASH:?DASHBOARD_ADMIN_PASSWORD_HASH is required}
+      DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?DASHBOARD_SESSION_SECRET is required}
+      ADMIN_ENABLED: ${ADMIN_ENABLED:-false}
     volumes:
-      - ./config:/app/config
-      - ./docs/agents:/app/docs/agents
+      - ./config:/app/config:ro
+      - ./docs/agents:/app/docs/agents:ro
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -130,10 +156,10 @@ services:
     image: mariadb:11
     profiles: ["crm"]
     environment:
-      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-change_me_mariadb_root}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD is required}
       MARIADB_DATABASE: espocrm
       MARIADB_USER: espocrm
-      MARIADB_PASSWORD: ${MARIADB_PASSWORD:-change_me_mariadb_pass}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?MARIADB_PASSWORD is required}
       TZ: Asia/Singapore
     volumes:
       - espocrm_db_data:/var/lib/mysql
@@ -152,14 +178,14 @@ services:
     environment:
       ESPOCRM_DATABASE_HOST: espocrm-db
       ESPOCRM_DATABASE_USER: espocrm
-      ESPOCRM_DATABASE_PASSWORD: ${MARIADB_PASSWORD:-change_me_mariadb_pass}
+      ESPOCRM_DATABASE_PASSWORD: ${MARIADB_PASSWORD:?MARIADB_PASSWORD is required}
       ESPOCRM_DATABASE_NAME: espocrm
-      ESPOCRM_SITE_URL: http://localhost:8081
+      ESPOCRM_SITE_URL: http://127.0.0.1:8081
       TZ: Asia/Singapore
     volumes:
       - espocrm_data:/var/www/html
     ports:
-      - "8081:80"
+      - "127.0.0.1:8081:80"
     depends_on:
       espocrm-db:
         condition: service_healthy
@@ -178,7 +204,7 @@ services:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
       interval: 15s
@@ -192,12 +218,12 @@ services:
     image: grafana/grafana:latest
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_grafana}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
       TZ: Asia/Singapore
     volumes:
       - grafana_data:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
     healthcheck:
@@ -215,11 +241,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.orchestrator.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_ORCHESTRATOR:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -241,11 +274,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.enquiry.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_ENQUIRY:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -267,11 +307,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.crm.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_CRM:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -293,11 +340,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.scheduler.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_SCHEDULER:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -319,11 +373,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.finance.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_FINANCE:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -345,11 +406,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.proposals.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_PROPOSALS:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -371,11 +439,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.training_ops.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_TRAINING_OPS:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -397,11 +472,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.content.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_CONTENT:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -423,11 +505,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.research.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_RESEARCH:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -447,11 +536,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.knowledge.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      MCP_AGENT_TOKEN: ${MCP_TOKEN_KNOWLEDGE:-}
+      APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       mcp-gateway:
         condition: service_healthy
@@ -473,11 +569,16 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.governance.main:app
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: Asia/Singapore
+      GOVERNANCE_LLM_PROVIDER: ${GOVERNANCE_LLM_PROVIDER:-openai}
+      GOVERNANCE_LLM_MODEL: ${GOVERNANCE_LLM_MODEL:-gpt-4o}
+      GOVERNANCE_LLM_BASE_URL: ${GOVERNANCE_LLM_BASE_URL:-}
+      GOVERNANCE_API_KEY: ${GOVERNANCE_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       postgres:
         condition: service_healthy

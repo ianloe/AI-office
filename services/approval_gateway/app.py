@@ -1,17 +1,21 @@
-"""Approval Gateway: L0/L1 human-in-the-loop approval queue, expiry, and Telegram notifications."""
+"""Approval Gateway: authenticated L0/L1 queue, Postgres persistence, and Telegram webhook."""
 
 from __future__ import annotations
 
+import asyncio
+import hmac
 import os
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from services.approval_gateway.store import ApprovalStore, InMemoryApprovalStore
 from services.mcp_gateway.tokens import issue_approval_token, payload_sha256
 from ts_agent_core.audit import AuditLogger, InMemoryAuditLogger
 from ts_agent_core.logging import configure_logging, get_logger
@@ -20,10 +24,20 @@ from ts_agent_core.models import (
     ApprovalDecision,
     ApprovalStatus,
 )
+from ts_agent_core.secrets import require_secret
 
 SGT = ZoneInfo("Asia/Singapore")
 configure_logging("approval-gateway")
 log = get_logger("approval-gateway")
+
+
+def _verify_bearer(authorization: str | None, secret_env_name: str) -> None:
+    expected = require_secret(secret_env_name, min_length=32)
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing Bearer credential")
+    supplied = authorization.removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Invalid credential")
 
 
 async def _notify_telegram(approval: dict[str, Any]) -> None:
@@ -68,12 +82,86 @@ async def _notify_telegram(approval: dict[str, Any]) -> None:
 
 def create_app(
     audit_logger: AuditLogger | InMemoryAuditLogger | None = None,
+    store: ApprovalStore | None = None,
+    *,
+    start_expiry_loop: bool = False,
 ) -> FastAPI:
-    """Create Approval Gateway FastAPI application."""
+    """Create authenticated Approval Gateway FastAPI application."""
     audit = audit_logger or InMemoryAuditLogger()
-    store: dict[str, dict[str, Any]] = {}
+    approval_store: ApprovalStore = store or InMemoryApprovalStore()
 
-    application = FastAPI(title="TS-Office Approval Gateway", version="0.1.0")
+    async def _expiry_worker() -> None:
+        while True:
+            await asyncio.sleep(60.0)
+            with suppress(Exception):
+                approval_store.expire_stale(datetime.now(tz=SGT))
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> Any:
+        task: asyncio.Task[None] | None = None
+        if start_expiry_loop:
+            task = asyncio.create_task(_expiry_worker())
+        yield
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    application = FastAPI(title="TS-Office Approval Gateway", version="0.1.0", lifespan=lifespan)
+
+    def _apply_decision(
+        *,
+        approval_id: str,
+        decision: ApprovalStatus,
+        server_reviewer: str,
+        review_note: str | None = None,
+        edited_payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        record = approval_store.get(approval_id)
+        if not record:
+            raise HTTPException(status_code=404, detail="Approval not found")
+        if record["status"] != ApprovalStatus.PENDING.value:
+            raise HTTPException(status_code=409, detail=f"Approval already {record['status']}")
+
+        now = datetime.now(tz=SGT)
+        if now > datetime.fromisoformat(str(record["expires_at"])):
+            approval_store.update(approval_id, {"status": ApprovalStatus.EXPIRED.value})
+            raise HTTPException(status_code=410, detail="Approval has expired")
+
+        if decision not in (ApprovalStatus.APPROVED, ApprovalStatus.REJECTED):
+            raise HTTPException(status_code=400, detail="Decision must be approved or rejected")
+
+        final_payload = edited_payload or record["draft_payload"]
+        updates: dict[str, Any] = {
+            "edited_payload": edited_payload,
+            "status": decision.value,
+            "reviewer": server_reviewer,
+            "review_note": review_note,
+            "resolved_at": now.isoformat(),
+        }
+        approval_store.update(approval_id, updates)
+        record.update(updates)
+
+        if decision == ApprovalStatus.APPROVED:
+            record["approval_token"] = issue_approval_token(
+                approval_id=approval_id,
+                agent_id=record["agent_id"],
+                tool_name=record["action_type"],
+                arguments=final_payload,
+            )
+
+        audit.record(
+            trace_id=record["trace_id"],
+            agent_id=record["agent_id"],
+            event_type="approval",
+            action=f"decision_{decision.value}",
+            payload={
+                "approval_id": approval_id,
+                "reviewer": server_reviewer,
+                "edited": edited_payload is not None,
+            },
+        )
+        return record
 
     @application.get("/health")
     async def health() -> dict[str, str]:
@@ -84,7 +172,11 @@ def create_app(
         return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @application.post("/approvals")
-    async def create_approval(req: ApprovalCreateRequest) -> dict[str, Any]:
+    async def create_approval(
+        req: ApprovalCreateRequest,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _verify_bearer(authorization, "APPROVAL_CREATE_TOKEN")
         approval_id = str(uuid4())
         now = datetime.now(tz=SGT)
         expires_at = now + timedelta(hours=req.expires_in_hours)
@@ -107,7 +199,7 @@ def create_app(
             "created_at": now.isoformat(),
             "resolved_at": None,
         }
-        store[approval_id] = record
+        approval_store.create(record)
         audit.record(
             trace_id=req.trace_id,
             agent_id=req.agent_id,
@@ -119,75 +211,92 @@ def create_app(
         return record
 
     @application.get("/approvals")
-    async def list_approvals(status: str | None = None) -> dict[str, Any]:
-        items = list(store.values())
-        if status:
-            items = [item for item in items if item["status"] == status]
+    async def list_approvals(
+        status: str | None = None,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _verify_bearer(authorization, "APPROVAL_REVIEWER_TOKEN")
+        items = approval_store.list(status=status)
         return {"approvals": items, "count": len(items)}
 
     @application.get("/approvals/{approval_id}")
-    async def get_approval(approval_id: str) -> dict[str, Any]:
-        record = store.get(approval_id)
+    async def get_approval(
+        approval_id: str,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _verify_bearer(authorization, "APPROVAL_REVIEWER_TOKEN")
+        record = approval_store.get(approval_id)
         if not record:
             raise HTTPException(status_code=404, detail="Approval not found")
         return record
 
     @application.post("/approvals/{approval_id}/decide")
-    async def decide_approval(approval_id: str, body: ApprovalDecision) -> dict[str, Any]:
-        record = store.get(approval_id)
-        if not record:
-            raise HTTPException(status_code=404, detail="Approval not found")
-        if record["status"] != ApprovalStatus.PENDING.value:
-            raise HTTPException(status_code=409, detail=f"Approval already {record['status']}")
-
-        now = datetime.now(tz=SGT)
-        if now > datetime.fromisoformat(record["expires_at"]):
-            record["status"] = ApprovalStatus.EXPIRED.value
-            raise HTTPException(status_code=410, detail="Approval has expired")
-
-        if body.decision not in (ApprovalStatus.APPROVED, ApprovalStatus.REJECTED):
-            raise HTTPException(status_code=400, detail="Decision must be approved or rejected")
-
-        final_payload = body.edited_payload or record["draft_payload"]
-        record["edited_payload"] = body.edited_payload
-        record["status"] = body.decision.value
-        record["reviewer"] = body.reviewer
-        record["review_note"] = body.review_note
-        record["resolved_at"] = now.isoformat()
-
-        if body.decision == ApprovalStatus.APPROVED:
-            record["approval_token"] = issue_approval_token(
-                approval_id=approval_id,
-                agent_id=record["agent_id"],
-                action_type=record["action_type"],
-                payload=final_payload,
-            )
-
-        audit.record(
-            trace_id=record["trace_id"],
-            agent_id=record["agent_id"],
-            event_type="approval",
-            action=f"decision_{body.decision.value}",
-            payload={
-                "approval_id": approval_id,
-                "reviewer": body.reviewer,
-                "edited": body.edited_payload is not None,
-            },
+    async def decide_approval(
+        approval_id: str,
+        body: ApprovalDecision,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _verify_bearer(authorization, "APPROVAL_REVIEWER_TOKEN")
+        # Server-derived reviewer identity; body.reviewer is intentionally ignored.
+        return _apply_decision(
+            approval_id=approval_id,
+            decision=body.decision,
+            server_reviewer="Ian Loe (Dashboard)",
+            review_note=body.review_note,
+            edited_payload=body.edited_payload,
         )
-        return record
 
     @application.post("/approvals/expire")
-    async def expire_stale() -> dict[str, int]:
-        now = datetime.now(tz=SGT)
-        expired_count = 0
-        for record in store.values():
-            if (
-                record["status"] == ApprovalStatus.PENDING.value
-                and now > datetime.fromisoformat(record["expires_at"])
-            ):
-                record["status"] = ApprovalStatus.EXPIRED.value
-                expired_count += 1
-        return {"expired": expired_count}
+    async def expire_stale(
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, int]:
+        _verify_bearer(authorization, "APPROVAL_REVIEWER_TOKEN")
+        return {"expired": approval_store.expire_stale(datetime.now(tz=SGT))}
+
+    @application.post("/telegram/webhook")
+    async def telegram_webhook(
+        update: dict[str, Any],
+        x_telegram_bot_api_secret_token: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        expected_secret = require_secret("TELEGRAM_WEBHOOK_SECRET", min_length=32)
+        if not x_telegram_bot_api_secret_token or not hmac.compare_digest(
+            x_telegram_bot_api_secret_token, expected_secret
+        ):
+            raise HTTPException(status_code=401, detail="Invalid Telegram webhook secret")
+
+        allowed_chat_id = os.getenv("TELEGRAM_ALLOWED_CHAT_ID", "").strip()
+        if not allowed_chat_id:
+            raise HTTPException(status_code=403, detail="TELEGRAM_ALLOWED_CHAT_ID not configured")
+
+        cb = update.get("callback_query")
+        if not isinstance(cb, dict):
+            return {"ok": True, "ignored": True}
+
+        from_id = str(cb.get("from", {}).get("id", ""))
+        chat_id = str(cb.get("message", {}).get("chat", {}).get("id", ""))
+        if not (
+            hmac.compare_digest(from_id, allowed_chat_id)
+            and hmac.compare_digest(chat_id, allowed_chat_id)
+        ):
+            raise HTTPException(status_code=403, detail="Unauthorised Telegram chat or sender")
+
+        data = str(cb.get("data", ""))
+        if ":" not in data:
+            raise HTTPException(status_code=400, detail="Malformed callback data")
+        verb, approval_id = data.split(":", 1)
+        if verb == "approve":
+            decision = ApprovalStatus.APPROVED
+        elif verb == "reject":
+            decision = ApprovalStatus.REJECTED
+        else:
+            raise HTTPException(status_code=400, detail="Unsupported callback action")
+
+        resolved = _apply_decision(
+            approval_id=approval_id,
+            decision=decision,
+            server_reviewer="Ian Loe (Telegram)",
+        )
+        return {"ok": True, "status": resolved["status"], "approval_id": approval_id}
 
     return application
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -13,6 +14,7 @@ from agents.training_ops.agent import TrainingOpsAgent
 from services.approval_gateway.app import create_app as create_approval_app
 from services.mcp_gateway.app import create_app as create_mcp_app
 from services.mcp_gateway.connectors import ConnectorState, build_stateful_handlers
+from services.mcp_gateway.tokens import issue_agent_token
 
 from ts_agent_core.audit import InMemoryAuditLogger
 from ts_agent_core.config import get_settings
@@ -91,6 +93,7 @@ async def test_phase3_finance_proposals_and_training_ops() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("finance"),
     )
     proposals = ProposalsAgent(
         settings=cfg,
@@ -102,6 +105,7 @@ async def test_phase3_finance_proposals_and_training_ops() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("proposals"),
     )
     training = TrainingOpsAgent(
         settings=cfg,
@@ -109,6 +113,7 @@ async def test_phase3_finance_proposals_and_training_ops() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("training_ops"),
     )
 
     # 1. Finance: draft SGD invoice (9% GST), check overdue (18d -> firm), forecast
@@ -191,7 +196,8 @@ async def test_phase3_finance_proposals_and_training_ops() -> None:
     assert cert_res["count"] == 1
 
     # Verify all 5 external/draft items landed in approval queue
-    approvals = (await approval_http.get("/approvals")).json()["approvals"]
+    reviewer_hdr = {"Authorization": f"Bearer {os.environ['APPROVAL_REVIEWER_TOKEN']}"}
+    approvals = (await approval_http.get("/approvals", headers=reviewer_hdr)).json()["approvals"]
     assert len(approvals) == 5
 
     await mcp_http.aclose()

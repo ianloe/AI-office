@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -19,6 +20,7 @@ from agents.scheduler.agent import SchedulerAgent
 from services.approval_gateway.app import create_app as create_approval_app
 from services.mcp_gateway.app import create_app as create_mcp_app
 from services.mcp_gateway.connectors import ConnectorState, build_stateful_handlers
+from services.mcp_gateway.tokens import issue_agent_token
 from tests.unit.test_budgets_and_bus import FakeRedis
 
 from ts_agent_core.audit import InMemoryAuditLogger
@@ -96,6 +98,7 @@ async def test_week_in_the_life_simulator() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("enquiry"),
     )
     orchestrator = OrchestratorAgent(
         bus=bus,
@@ -113,6 +116,7 @@ async def test_week_in_the_life_simulator() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("crm"),
     )
     scheduler = SchedulerAgent(
         settings=cfg,
@@ -120,6 +124,7 @@ async def test_week_in_the_life_simulator() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("scheduler"),
     )
     proposals = ProposalsAgent(
         settings=cfg,
@@ -129,6 +134,7 @@ async def test_week_in_the_life_simulator() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("proposals"),
     )
     finance = FinanceAgent(
         settings=cfg,
@@ -136,6 +142,7 @@ async def test_week_in_the_life_simulator() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("finance"),
     )
     content = ContentAgent(
         settings=cfg,
@@ -227,7 +234,8 @@ async def test_week_in_the_life_simulator() -> None:
         )
     )
     assert summary["status"] == "ok"
-    assert (await approval_http.get("/approvals")).json()["count"] == 7
+    reviewer_hdr = {"Authorization": f"Bearer {os.environ['APPROVAL_REVIEWER_TOKEN']}"}
+    assert (await approval_http.get("/approvals", headers=reviewer_hdr)).json()["count"] == 7
 
     await mcp_http.aclose()
     await approval_http.aclose()

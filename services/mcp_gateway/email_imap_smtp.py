@@ -7,6 +7,7 @@ import email
 import imaplib
 import os
 import smtplib
+import ssl
 from dataclasses import dataclass
 from email.header import decode_header
 from email.message import EmailMessage, Message
@@ -53,6 +54,15 @@ def _extract_body(msg: Message) -> str:
     return str(payload or "")
 
 
+def build_tls_context() -> ssl.SSLContext:
+    """Create a strict TLS 1.2+ SSLContext with certificate and hostname verification."""
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.check_hostname = True
+    return ctx
+
+
 @dataclass
 class ImapSmtpConfig:
     """Configuration for IONOS (or standard) IMAP and SMTP servers."""
@@ -94,7 +104,10 @@ class ImapSmtpEmailConnector:
             raise RuntimeError("EMAIL_USERNAME and EMAIL_PASSWORD must be configured")
 
         messages: list[dict[str, Any]] = []
-        with imaplib.IMAP4_SSL(self.config.imap_host, self.config.imap_port) as client:
+        tls_ctx = build_tls_context()
+        with imaplib.IMAP4_SSL(
+            self.config.imap_host, self.config.imap_port, ssl_context=tls_ctx
+        ) as client:
             client.login(self.config.username, self.config.password)
             client.select("INBOX")
             status, data = client.uid("search", "", "UNSEEN")
@@ -134,7 +147,10 @@ class ImapSmtpEmailConnector:
         if not self.config.username or not self.config.password:
             raise RuntimeError("EMAIL_USERNAME and EMAIL_PASSWORD must be configured")
 
-        with imaplib.IMAP4_SSL(self.config.imap_host, self.config.imap_port) as client:
+        tls_ctx = build_tls_context()
+        with imaplib.IMAP4_SSL(
+            self.config.imap_host, self.config.imap_port, ssl_context=tls_ctx
+        ) as client:
             client.login(self.config.username, self.config.password)
             client.select("INBOX")
             fetch_cmd = "(RFC822)" if mark_read else "(BODY.PEEK[])"
@@ -185,16 +201,19 @@ class ImapSmtpEmailConnector:
             msg["References"] = in_reply_to
         msg.set_content(body)
 
+        tls_ctx = build_tls_context()
         if self.config.smtp_use_starttls:
             with smtplib.SMTP(self.config.smtp_host, self.config.smtp_port, timeout=30) as smtp:
                 smtp.ehlo()
-                smtp.starttls()
+                if not smtp.has_extn("STARTTLS"):
+                    raise RuntimeError("SMTP server does not offer STARTTLS; failing closed")
+                smtp.starttls(context=tls_ctx)
                 smtp.ehlo()
                 smtp.login(self.config.username, self.config.password)
                 smtp.send_message(msg)
         else:
             with smtplib.SMTP_SSL(
-                self.config.smtp_host, self.config.smtp_port, timeout=30
+                self.config.smtp_host, self.config.smtp_port, timeout=30, context=tls_ctx
             ) as smtp:
                 smtp.login(self.config.username, self.config.password)
                 smtp.send_message(msg)

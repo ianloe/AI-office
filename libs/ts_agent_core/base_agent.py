@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -39,6 +40,8 @@ class BaseAgent(ABC):
         guard: BudgetAndControlGuard | None = None,
         mcp_http: httpx.AsyncClient | None = None,
         approval_http: httpx.AsyncClient | None = None,
+        mcp_agent_token: str | None = None,
+        approval_create_token: str | None = None,
     ) -> None:
         self.agent_id = agent_id
         self.system_prompt = system_prompt
@@ -48,6 +51,10 @@ class BaseAgent(ABC):
         self.guard = guard
         self._mcp_http = mcp_http
         self._approval_http = approval_http
+        self._mcp_agent_token = mcp_agent_token or os.getenv("MCP_AGENT_TOKEN", "")
+        self._approval_create_token = approval_create_token or os.getenv(
+            "APPROVAL_CREATE_TOKEN", ""
+        )
         self.log = get_logger(f"agent.{agent_id}", agent_id=agent_id)
 
     async def call_llm(
@@ -130,14 +137,20 @@ class BaseAgent(ABC):
             arguments=arguments,
             approval_token=approval_token,
         )
+        headers = (
+            {"Authorization": f"Bearer {self._mcp_agent_token}"}
+            if self._mcp_agent_token
+            else {}
+        )
         if self._mcp_http is not None:
-            resp = await self._mcp_http.post("/tools/call", json=req.model_dump())
+            resp = await self._mcp_http.post("/tools/call", json=req.model_dump(), headers=headers)
             resp.raise_for_status()
             return ToolCallResponse.model_validate(resp.json())
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
                 f"{self.settings.mcp_gateway_url}/tools/call",
                 json=req.model_dump(),
+                headers=headers,
             )
             resp.raise_for_status()
             return ToolCallResponse.model_validate(resp.json())
@@ -162,9 +175,14 @@ class BaseAgent(ABC):
             summary=summary,
             draft_payload=draft_payload,
         )
+        headers = (
+            {"Authorization": f"Bearer {self._approval_create_token}"}
+            if self._approval_create_token
+            else {}
+        )
         if self._approval_http is not None:
             resp = await self._approval_http.post(
-                "/approvals", json=req.model_dump(mode="json")
+                "/approvals", json=req.model_dump(mode="json"), headers=headers
             )
             resp.raise_for_status()
             result: dict[str, Any] = resp.json()
@@ -173,6 +191,7 @@ class BaseAgent(ABC):
             resp = await client.post(
                 f"{self.settings.approval_gateway_url}/approvals",
                 json=req.model_dump(mode="json"),
+                headers=headers,
             )
             resp.raise_for_status()
             result_ext: dict[str, Any] = resp.json()

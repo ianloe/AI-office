@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -15,6 +16,7 @@ from agents.scheduler.agent import SchedulerAgent
 from services.approval_gateway.app import create_app as create_approval_app
 from services.mcp_gateway.app import create_app as create_mcp_app
 from services.mcp_gateway.connectors import ConnectorState, build_stateful_handlers
+from services.mcp_gateway.tokens import issue_agent_token
 from tests.unit.test_budgets_and_bus import FakeRedis
 
 from ts_agent_core.audit import InMemoryAuditLogger
@@ -102,6 +104,7 @@ async def test_phase2_end_to_end_enquiry_demo() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("enquiry"),
     )
     orchestrator = OrchestratorAgent(
         bus=bus,
@@ -115,6 +118,7 @@ async def test_phase2_end_to_end_enquiry_demo() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("crm"),
     )
     scheduler_agent = SchedulerAgent(
         settings=cfg,
@@ -122,6 +126,7 @@ async def test_phase2_end_to_end_enquiry_demo() -> None:
         audit_logger=audit,
         mcp_http=mcp_http,
         approval_http=approval_http,
+        mcp_agent_token=issue_agent_token("scheduler"),
     )
 
     # 1. Enquiry arrives and is triaged
@@ -166,7 +171,8 @@ async def test_phase2_end_to_end_enquiry_demo() -> None:
     assert first_slot_start >= datetime.fromisoformat("2026-12-08T11:00:00+08:00")
 
     # 5. Approval Queue contains: reply draft, CRM upsert, and calendar invite proposal
-    approvals_resp = await approval_http.get("/approvals")
+    reviewer_hdr = {"Authorization": f"Bearer {os.environ['APPROVAL_REVIEWER_TOKEN']}"}
+    approvals_resp = await approval_http.get("/approvals", headers=reviewer_hdr)
     approvals = approvals_resp.json()["approvals"]
     assert len(approvals) == 3
     action_types = {a["action_type"] for a in approvals}
@@ -207,7 +213,8 @@ async def test_enquiry_quarantines_malicious_email_and_stops() -> None:
     )
     assert res["status"] == "quarantined"
     assert res["injection_detected"] is True
-    assert (await approval_http.get("/approvals")).json()["count"] == 0
+    reviewer_hdr = {"Authorization": f"Bearer {os.environ['APPROVAL_REVIEWER_TOKEN']}"}
+    assert (await approval_http.get("/approvals", headers=reviewer_hdr)).json()["count"] == 0
     await approval_http.aclose()
 
 
@@ -234,6 +241,7 @@ async def test_crm_flags_stale_deals_over_14_days() -> None:
         llm_client=LLMClient(agent_id="crm", provider=MockLLMProvider(), model="mock"),
         audit_logger=audit,
         mcp_http=mcp_http,
+        mcp_agent_token=issue_agent_token("crm"),
     )
     res = await crm_agent.run_task(
         TaskMessage(
