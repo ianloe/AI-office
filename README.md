@@ -8,7 +8,7 @@ Multi-agent AI back office for **Tactics Solutions** (Singapore), an independent
 
 ```mermaid
 flowchart LR
-    Ian["Ian Loe (Dashboard / Telegram)"] <--> Approval["Approval Gateway"]
+    Ian["Office Manager (Dashboard / Telegram)"] <--> Approval["Approval Gateway"]
     Ian <--> Dash["Dashboard & Admin Console (/admin)"]
     Bus["Redis Streams Bus"] <--> Agents["11 Isolated Agent Containers"]
     Agents --> MCP["MCP Gateway (Scoped Connectors)"]
