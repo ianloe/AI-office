@@ -1,6 +1,9 @@
 # Allow-listed outbound domains for TS-Office egress proxy
 api.anthropic.com
 api.openai.com
+openrouter.ai
+api.deepseek.com
+api.agnes-ai.com
 imap.ionos.com
 smtp.ionos.com
 api.telegram.org

@@ -16,8 +16,20 @@ from pydantic import BaseModel
 
 from ts_agent_core.audit import AuditLogger, InMemoryAuditLogger
 from ts_agent_core.config import get_settings
+from ts_agent_core.llm import SUPPORTED_LLM_PROVIDERS
 
-DEFAULT_ALLOWED_LLM_HOSTS = frozenset({"api.anthropic.com", "api.openai.com"})
+DEFAULT_ALLOWED_LLM_HOSTS = frozenset(
+    {
+        "api.anthropic.com",
+        "api.openai.com",
+        "openrouter.ai",
+        "api.deepseek.com",
+        "api.agnes-ai.com",
+    }
+)
+DEFAULT_ALLOWED_LOCAL_LLM_HOSTS = frozenset(
+    {"localhost", "127.0.0.1", "host.docker.internal", "ollama", "vllm"}
+)
 DEFAULT_ALLOWED_EMAIL_HOSTS = frozenset({"imap.ionos.com", "smtp.ionos.com"})
 
 
@@ -30,17 +42,34 @@ def _reject_control_chars(value: str, field_name: str) -> str:
     return value
 
 
-def _validate_base_url(url: str, field_name: str, allowed_hosts: frozenset[str]) -> str:
+def _validate_base_url(
+    url: str,
+    field_name: str,
+    allowed_hosts: frozenset[str],
+    *,
+    allow_local_http: bool = False,
+) -> str:
     cleaned = _reject_control_chars(url.strip(), field_name)
     if not cleaned:
         return ""
     parsed = urlparse(cleaned)
-    if parsed.scheme != "https" or not parsed.hostname:
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        raise HTTPException(status_code=400, detail=f"'{field_name}' must be a valid URL")
+
+    if allow_local_http and hostname in DEFAULT_ALLOWED_LOCAL_LLM_HOSTS:
+        if parsed.scheme not in ("http", "https"):
+            raise HTTPException(
+                status_code=400, detail=f"'{field_name}' must use http:// or https://"
+            )
+        return cleaned
+
+    if parsed.scheme != "https":
         raise HTTPException(status_code=400, detail=f"'{field_name}' must use https://")
-    if parsed.hostname.lower() not in allowed_hosts:
+    if hostname not in allowed_hosts:
         raise HTTPException(
             status_code=400,
-            detail=f"Host '{parsed.hostname}' is not in the allow-list for '{field_name}'",
+            detail=f"Host '{hostname}' is not in the allow-list for '{field_name}'",
         )
     return cleaned
 
@@ -151,7 +180,15 @@ def create_admin_router(
     async def get_llm_config() -> dict[str, Any]:
         _assert_admin_enabled()
         cfg = get_settings(cfg_dir)
-        op_key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
+        op_key = (
+            os.getenv("ANTHROPIC_API_KEY")
+            or os.getenv("OPENROUTER_API_KEY")
+            or os.getenv("DEEPSEEK_API_KEY")
+            or os.getenv("AGNES_AI_API_KEY")
+            or os.getenv("OPENAI_API_KEY")
+            or os.getenv("LLM_API_KEY")
+            or ""
+        )
         gov_key = os.getenv("GOVERNANCE_API_KEY") or ""
         return {
             "llm_provider": cfg.llm_provider,
@@ -172,15 +209,30 @@ def create_admin_router(
         _reject_control_chars(body.governance_llm_provider, "governance_llm_provider")
         _reject_control_chars(body.governance_llm_model, "governance_llm_model")
 
+        op_provider = body.llm_provider.lower().strip()
+        gov_provider = body.governance_llm_provider.lower().strip()
+        if op_provider not in SUPPORTED_LLM_PROVIDERS:
+            raise HTTPException(status_code=400, detail=f"Unsupported provider '{op_provider}'")
+        if gov_provider not in SUPPORTED_LLM_PROVIDERS:
+            raise HTTPException(status_code=400, detail=f"Unsupported provider '{gov_provider}'")
+
         extra_llm = {
             h.strip().lower()
             for h in os.getenv("ALLOWED_LLM_HOSTS", "").split(",")
             if h.strip()
         }
         allowed_llm = DEFAULT_ALLOWED_LLM_HOSTS | extra_llm
-        clean_base = _validate_base_url(body.llm_base_url, "llm_base_url", allowed_llm)
+        clean_base = _validate_base_url(
+            body.llm_base_url,
+            "llm_base_url",
+            allowed_llm,
+            allow_local_http=(op_provider == "custom"),
+        )
         clean_gov_base = _validate_base_url(
-            body.governance_llm_base_url, "governance_llm_base_url", allowed_llm
+            body.governance_llm_base_url,
+            "governance_llm_base_url",
+            allowed_llm,
+            allow_local_http=(gov_provider == "custom"),
         )
 
         settings_path = cfg_dir / "settings.yaml"

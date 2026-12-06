@@ -17,7 +17,34 @@ _DEFAULT_PRICING_SGD_PER_1M: dict[str, tuple[float, float]] = {
     "claude-haiku-4-5": (1.08, 5.40),
     "gpt-4o": (3.38, 13.50),
     "gpt-4o-mini": (0.20, 0.81),
+    "deepseek-chat": (0.37, 1.49),
+    "deepseek-reasoner": (0.74, 2.96),
     "mock": (0.0, 0.0),
+}
+
+SUPPORTED_LLM_PROVIDERS: tuple[str, ...] = (
+    "anthropic",
+    "openai",
+    "openrouter",
+    "agnes-ai",
+    "deepseek",
+    "custom",
+    "mock",
+)
+
+_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
+    "openai": "https://api.openai.com/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+    "deepseek": "https://api.deepseek.com/v1",
+    "agnes-ai": "https://api.agnes-ai.com/v1",
+}
+
+_PROVIDER_KEY_ENV_VARS: dict[str, tuple[str, ...]] = {
+    "openai": ("OPENAI_API_KEY", "LLM_API_KEY", "GOVERNANCE_API_KEY"),
+    "openrouter": ("OPENROUTER_API_KEY", "LLM_API_KEY", "GOVERNANCE_API_KEY"),
+    "deepseek": ("DEEPSEEK_API_KEY", "LLM_API_KEY", "GOVERNANCE_API_KEY"),
+    "agnes-ai": ("AGNES_AI_API_KEY", "LLM_API_KEY", "GOVERNANCE_API_KEY"),
+    "custom": ("LLM_API_KEY", "OPENAI_API_KEY", "GOVERNANCE_API_KEY"),
 }
 
 
@@ -116,12 +143,26 @@ class AnthropicProvider(LLMProvider):
 
 
 class OpenAICompatibleProvider(LLMProvider):
-    """OpenAI Chat Completions provider (used by default for independent Governance Agent)."""
+    """OpenAI-compatible provider (OpenAI, OpenRouter, DeepSeek, Agnes-AI, Custom)."""
 
     provider_name = "openai"
 
-    def __init__(self, api_key: str | None = None, base_url: str | None = None) -> None:
-        self.api_key = api_key or os.getenv("GOVERNANCE_API_KEY") or os.getenv("OPENAI_API_KEY", "")
+    def __init__(
+        self,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        *,
+        provider_name: str = "openai",
+        allow_empty_key: bool = False,
+    ) -> None:
+        self.provider_name = provider_name
+        self.allow_empty_key = allow_empty_key
+        self.api_key = (
+            api_key
+            or os.getenv("GOVERNANCE_API_KEY")
+            or os.getenv("LLM_API_KEY")
+            or os.getenv("OPENAI_API_KEY", "")
+        )
         self.base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
 
     async def complete(
@@ -133,15 +174,15 @@ class OpenAICompatibleProvider(LLMProvider):
         max_tokens: int = 2048,
         temperature: float = 0.2,
     ) -> LLMResponse:
-        if not self.api_key:
-            raise RuntimeError("OPENAI_API_KEY / GOVERNANCE_API_KEY is not configured")
+        if not self.api_key and not self.allow_empty_key:
+            raise RuntimeError(f"API key for provider '{self.provider_name}' is not configured")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
                 f"{self.base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                },
+                headers=headers,
                 json={
                     "model": model,
                     "max_tokens": max_tokens,
@@ -225,11 +266,28 @@ class LLMClient:
         api_key: str | None = None,
         base_url: str | None = None,
     ) -> LLMClient:
-        name = provider_name.lower()
+        name = provider_name.lower().strip()
         if name == "anthropic":
             provider: LLMProvider = AnthropicProvider(api_key=api_key, base_url=base_url)
-        elif name == "openai":
-            provider = OpenAICompatibleProvider(api_key=api_key, base_url=base_url)
+        elif name in ("openai", "openrouter", "deepseek", "agnes-ai", "custom"):
+            resolved_key = api_key
+            if not resolved_key:
+                for env_var in _PROVIDER_KEY_ENV_VARS.get(name, ()):
+                    val = os.getenv(env_var, "").strip()
+                    if val:
+                        resolved_key = val
+                        break
+            resolved_url = (
+                base_url
+                or os.getenv("LLM_BASE_URL", "").strip()
+                or _PROVIDER_DEFAULT_BASE_URLS.get(name, "http://localhost:11434/v1")
+            )
+            provider = OpenAICompatibleProvider(
+                api_key=resolved_key,
+                base_url=resolved_url,
+                provider_name=name,
+                allow_empty_key=(name == "custom"),
+            )
         elif name == "mock":
             provider = MockLLMProvider()
         else:

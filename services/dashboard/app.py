@@ -451,12 +451,16 @@ def create_app(
         <h3>Operational Agents (0-8, 10)</h3>
         <label>Provider</label>
         <select id="llm_provider">
-          <option value="anthropic">anthropic</option>
-          <option value="openai">openai</option>
-          <option value="mock">mock</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="anthropic">Anthropic</option>
+          <option value="openai">OpenAI</option>
+          <option value="agnes-ai">Agnes-AI</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="custom">Custom (Local Model)</option>
+          <option value="mock">Mock</option>
         </select>
-        <label>Base URL (allow-listed https:// only)</label>
-        <input id="llm_base_url" placeholder="https://api.anthropic.com" />
+        <label>Base URL (allow-listed https:// or local host for Custom)</label>
+        <input id="llm_base_url" placeholder="https://openrouter.ai/api/v1" />
         <label>Model</label>
         <input id="llm_model" />
         <p id="llm_key_status" style="font-size:0.85rem;"></p>
@@ -465,11 +469,15 @@ def create_app(
         <h3>Independent Governance Agent (9)</h3>
         <label>Provider</label>
         <select id="gov_provider">
-          <option value="openai">openai</option>
-          <option value="anthropic">anthropic</option>
-          <option value="mock">mock</option>
+          <option value="openai">OpenAI</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="anthropic">Anthropic</option>
+          <option value="agnes-ai">Agnes-AI</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="custom">Custom (Local Model)</option>
+          <option value="mock">Mock</option>
         </select>
-        <label>Base URL (allow-listed https:// only)</label>
+        <label>Base URL (allow-listed https:// or local host for Custom)</label>
         <input id="gov_base_url" placeholder="https://api.openai.com/v1" />
         <label>Model</label>
         <input id="gov_model" />

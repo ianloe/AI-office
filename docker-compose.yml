@@ -266,6 +266,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -301,6 +306,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -336,6 +346,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -371,6 +386,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -406,6 +426,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -441,6 +466,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -476,6 +506,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -511,6 +546,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -546,6 +586,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -579,6 +624,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGNES_AI_API_KEY: ${AGNES_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
