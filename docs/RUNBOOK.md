@@ -22,15 +22,23 @@ To pause one agent (e.g., `enquiry`):
 docker compose exec -T redis redis-cli SET ts:control:pause:enquiry 1
 ```
 
-## 3. Backup & Disaster Recovery
-- **Daily Backup**: Run `make backup` (writes timestamped `.sql.gz` to `./backups/`).
-- **Restore**: Run `./scripts/restore.sh ./backups/ts_office_YYYYMMDD_HHMMSS.sql.gz`.
+## 3. Secret Rotation & Incident Response
+1. **Pause Immediately**: Run `make pause-all` (or click **Pause All Agents** in the dashboard).
+2. **Rotate Compromised Secrets**:
+   - Rotate `APPROVAL_GATEWAY_SECRET`, `MCP_GATEWAY_TOKEN_SECRET`, `BUS_SIGNING_SECRET`, `APPROVAL_CREATE_TOKEN`, `APPROVAL_REVIEWER_TOKEN`, and `DASHBOARD_SESSION_SECRET` in `.env` (or re-run `./scripts/gen_secrets.sh` against a backup).
+   - Rotate any exposed external API keys (`ANTHROPIC_API_KEY`, `GOVERNANCE_API_KEY`, `EMAIL_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `CRM_API_KEY`) at the respective provider.
+   - Restart affected containers (`docker compose up -d --force-recreate`).
+3. **Revoke In-Flight Tokens**: Flushing `ts:approval_jti:*` or rotating `APPROVAL_GATEWAY_SECRET` immediately invalidates all outstanding approval tokens.
+
+## 4. Backup & Disaster Recovery
+- **Encrypted Daily Backup**: Export `BACKUP_PASSPHRASE` (stored separately in a password manager, never in `.env` or git) and run `make backup` (creates AES-256 `.sql.gz.gpg` + `.sha256` in `./backups/` with `chmod 600`).
+- **Verified Restore**: Export `BACKUP_PASSPHRASE` and run `./scripts/restore.sh ./backups/ts_office_YYYYMMDD_HHMMSS.sql.gz.gpg` (verifies SHA-256 checksum, decrypts, and checks SQL header before piping to `psql`).
 - **RPO / RTO Targets**: RPO 24 hours (daily `pg_dump` + Redis AOF), RTO < 15 minutes via `docker compose up -d` and restore script.
-- **Audit Integrity**: `audit_events` has a Postgres trigger blocking `UPDATE` and `DELETE`. Any tampering attempt raises a database exception.
+- **Audit Integrity**: `audit_events` has Postgres triggers blocking `UPDATE`, `DELETE`, and `TRUNCATE`. Any tampering attempt raises a database exception.
 
 ---
 
-## 4. Monthly Cost Estimate (SGD)
+## 5. Monthly Cost Estimate (SGD)
 
 Estimates assume `claude-sonnet-4-6` (~SGD 4.05 / 1M input tokens, ~SGD 20.25 / 1M output tokens) for operational agents and `gpt-4o` (~SGD 3.38 / 1M input, ~SGD 13.50 / 1M output) for the independent Governance Agent, plus optional self-hosted VPS hosting (~SGD 25-55/month if not run on local hardware).
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import sys
+from collections.abc import MutableMapping
 from typing import Any
 
 import structlog
@@ -62,10 +63,10 @@ def _redact_value(val: Any) -> Any:
 
 
 def redact_secrets_processor(
-    _logger: Any, _method_name: str, event_dict: dict[str, Any]
-) -> dict[str, Any]:
+    _logger: Any, _method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
     """Structlog processor that redacts tokens, keys, and Authorization headers."""
-    return dict(_redact_value(event_dict))
+    return dict(_redact_value(dict(event_dict)))
 
 
 def configure_logging(service_name: str, level: str = "INFO") -> None:

@@ -19,10 +19,12 @@ flowchart LR
 
 ## 15-Minute Quick Start
 
-1. **Clone & configure environment**:
+1. **Generate strong secrets & configure `.env`**:
    ```bash
-   cp .env.example .env
-   # Populate ANTHROPIC_API_KEY, GOVERNANCE_API_KEY, and Postgres/Redis passwords
+   ./scripts/gen_secrets.sh
+   # Generate a dashboard admin password hash:
+   python3 -c "from ts_agent_core.secrets import hash_password; print(hash_password('YourStrongPassword'))"
+   # Populate DASHBOARD_ADMIN_PASSWORD_HASH, ANTHROPIC_API_KEY, GOVERNANCE_API_KEY, and IONOS email credentials in .env
    ```
 2. **Start the stack**:
    ```bash
@@ -32,10 +34,10 @@ flowchart LR
    ```bash
    make seed
    ```
-4. **Open the Control Centre & Admin Console**:
-   - Control Centre: `http://localhost:8000/`
-   - Administrative Console (update LLM URLs, API keys, models, and edit Markdown skills/charters): `http://localhost:8000/admin`
-   - Prometheus: `http://localhost:9090` | Grafana: `http://localhost:3000`
+4. **Open the Control Centre & Admin Console** (bound to `127.0.0.1` only; place behind a TLS reverse proxy for remote access):
+   - Control Centre: `http://127.0.0.1:8000/`
+   - Administrative Console (set `ADMIN_ENABLED=true` when needed): `http://127.0.0.1:8000/admin`
+   - Grafana: `http://127.0.0.1:3000` (EspoCRM on `http://127.0.0.1:8081` when `--profile crm` is enabled)
 
 ## Autonomy Rollout Recommendation
 - Start with `L0` (draft only) and `L1` (act after approval) in [config/autonomy.yaml](config/autonomy.yaml).
@@ -47,6 +49,7 @@ flowchart LR
 - `make logs`: Tail container logs
 - `make test`: Run pytest suite (unit, integration, red-team, week-in-the-life scenario)
 - `make lint` / `make typecheck`: Run Ruff and strict Mypy
+- `make security`: Run Ruff, Mypy, Pytest, Bandit, pip-audit, and Compose secret-scope check
 - `make seed`: Seed initial baseline data
 - `make backup`: Back up PostgreSQL to `./backups/`
 - `make pause-all`: Emergency global kill-switch

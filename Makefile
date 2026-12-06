@@ -1,4 +1,4 @@
-.PHONY: up down logs test lint typecheck seed backup pause-all
+.PHONY: up down logs test lint typecheck security seed backup pause-all
 
 up:
 	docker compose up -d --build
@@ -17,6 +17,11 @@ lint:
 
 typecheck:
 	uv run mypy libs services agents
+
+security: lint typecheck test
+	uv run bandit -r libs services agents -q
+	uv run pip-audit --strict --skip-editable
+	uv run python scripts/check_secret_scope.py
 
 seed:
 	uv run python scripts/seed.py

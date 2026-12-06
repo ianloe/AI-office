@@ -105,7 +105,8 @@ def create_app(
     async def auth_and_csrf_middleware(request: Request, call_next: Any) -> Response:
         path = request.url.path
         if path in _EXEMPT_PATHS or path.startswith("/static/"):
-            return await call_next(request)
+            exempt_resp: Response = await call_next(request)
+            return exempt_resp
 
         # 1. Authenticate via Reviewer Bearer token OR signed session cookie
         auth_hdr = request.headers.get("authorization", "")
