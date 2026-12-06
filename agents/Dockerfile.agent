@@ -7,11 +7,15 @@ ENV AGENT_APP=${AGENT_APP} \
     PYTHONPATH=/app/libs:/app
 
 WORKDIR /app
-RUN pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic pydantic-settings httpx redis "psycopg[binary]" pyyaml structlog prometheus-client
+RUN pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic pydantic-settings httpx redis "psycopg[binary]" pyyaml structlog prometheus-client \
+    && useradd --create-home --shell /usr/sbin/nologin tsuser
 
 COPY libs ./libs
 COPY agents ./agents
 COPY config ./config
+
+RUN chown -R tsuser:tsuser /app
+USER tsuser
 
 EXPOSE 8010
 CMD ["sh", "-c", "uvicorn ${AGENT_APP} --host 0.0.0.0 --port 8010"]

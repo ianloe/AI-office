@@ -54,6 +54,7 @@ class TaskMessage(BaseModel):
     priority: int = 5
     hop_count: int = 0
     payload: dict[str, Any] = Field(default_factory=dict)
+    signature: str = ""
     created_at: datetime = Field(default_factory=now_sgt)
 
 

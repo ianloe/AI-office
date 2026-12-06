@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import markdown
+import nh3
 import yaml
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -55,11 +56,21 @@ def _validate_host(host: str, field_name: str, allowed_hosts: frozenset[str]) ->
 
 
 def render_markdown_html(raw_md: str) -> str:
-    """Render Markdown safely to formatted HTML supporting tables, lists, and code blocks."""
+    """Render Markdown and sanitise with nh3 allow-list to block XSS (javascript:, onerror)."""
     escaped = html.escape(raw_md)
-    return markdown.markdown(
+    raw_html = markdown.markdown(
         escaped,
         extensions=["tables", "fenced_code", "nl2br", "sane_lists"],
+    )
+    return nh3.clean(
+        raw_html,
+        tags={
+            "h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr",
+            "strong", "em", "code", "pre", "blockquote",
+            "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td", "a",
+        },
+        attributes={"a": {"href", "title"}},
+        url_schemes={"http", "https", "mailto"},
     )
 
 

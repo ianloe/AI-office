@@ -6,6 +6,7 @@ from typing import Any
 
 import redis
 
+from ts_agent_core.audit import verify_chain
 from ts_agent_core.base_agent import BaseAgent
 from ts_agent_core.budgets import agent_pause_key
 from ts_agent_core.models import TaskMessage
@@ -44,6 +45,16 @@ class GovernanceAgent(BaseAgent):
             events: list[dict[str, Any]] = task.payload.get("events", [])
             exceptions: list[dict[str, Any]] = []
             paused_agents: list[str] = []
+
+            if events and "event_hash" in events[0]:
+                chain_ok, broken_idx = verify_chain(events)
+                if not chain_ok:
+                    exceptions.append(
+                        {
+                            "agent_id": "system",
+                            "reason": f"Audit hash chain broken at index {broken_idx}",
+                        }
+                    )
 
             for ev in events:
                 status = str(ev.get("status", "ok"))

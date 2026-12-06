@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from services.mcp_gateway.connectors import ConnectorState, build_stateful_handlers
@@ -26,6 +28,27 @@ configure_logging("mcp-gateway")
 log = get_logger("mcp-gateway")
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+
+_EMAIL_ADDR_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+_MAX_EMAIL_BODY_CHARS = 20_000
+_MAX_EMAILS_PER_HOUR = 20
+
+
+def validate_email_send_args(args: dict[str, Any]) -> None:
+    """Validate single recipient, block header injection/CC/BCC, and cap body size (H4)."""
+    if args.get("cc") or args.get("bcc"):
+        raise HTTPException(status_code=400, detail="CC and BCC fields are prohibited")
+    to_raw = str(args.get("to", "")).strip()
+    if any(ch in to_raw for ch in ("\r", "\n", ",", ";")):
+        raise HTTPException(status_code=400, detail="Invalid or multiple recipients rejected")
+    if not _EMAIL_ADDR_RE.match(to_raw):
+        raise HTTPException(status_code=400, detail="Recipient must be a single valid email")
+    subject = str(args.get("subject", ""))
+    if any(ch in subject for ch in ("\r", "\n")):
+        raise HTTPException(status_code=400, detail="Header injection in subject rejected")
+    body = str(args.get("body", ""))
+    if len(body) > _MAX_EMAIL_BODY_CHARS:
+        raise HTTPException(status_code=400, detail="Email body exceeds maximum allowed length")
 
 
 def build_default_handlers() -> dict[str, ToolHandler]:
@@ -47,11 +70,25 @@ def create_app(
 ) -> FastAPI:
     """Create the MCP Gateway FastAPI application."""
     cfg = settings or get_settings()
-    audit = audit_logger or InMemoryAuditLogger()
+    if audit_logger is not None:
+        audit: AuditLogger | InMemoryAuditLogger = audit_logger
+    elif os.getenv("DATABASE_URL"):
+        audit = AuditLogger(os.environ["DATABASE_URL"])
+    else:
+        audit = InMemoryAuditLogger()
     tool_handlers = handlers or build_default_handlers()
     jti_store: ConsumedTokenStore = consumed_store or InMemoryConsumedTokenStore()
+    send_timestamps: dict[str, list[float]] = {}
 
     application = FastAPI(title="TS-Office MCP Gateway", version="0.1.0")
+
+    @application.middleware("http")
+    async def security_headers(request: Request, call_next: Any) -> Response:
+        resp: Response = await call_next(request)
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        return resp
 
     @application.get("/health")
     async def health() -> dict[str, str]:
@@ -141,6 +178,15 @@ def create_app(
         handler = tool_handlers.get(req.tool_name)
         if handler is None:
             raise HTTPException(status_code=404, detail=f"Unknown tool: {req.tool_name}")
+
+        if req.tool_name == "email.send":
+            validate_email_send_args(req.arguments)
+            now_ts = time.time()
+            recent = [t for t in send_timestamps.get(auth_agent_id, []) if now_ts - t < 3600]
+            if len(recent) >= _MAX_EMAILS_PER_HOUR:
+                raise HTTPException(status_code=429, detail="Hourly email send rate cap reached")
+            recent.append(now_ts)
+            send_timestamps[auth_agent_id] = recent
 
         result = await handler(req.arguments)
         audit.record(

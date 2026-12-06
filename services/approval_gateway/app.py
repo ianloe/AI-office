@@ -12,10 +12,14 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from services.approval_gateway.store import ApprovalStore, InMemoryApprovalStore
+from services.approval_gateway.store import (
+    ApprovalStore,
+    InMemoryApprovalStore,
+    PostgresApprovalStore,
+)
 from services.mcp_gateway.tokens import issue_approval_token, payload_sha256
 from ts_agent_core.audit import AuditLogger, InMemoryAuditLogger
 from ts_agent_core.logging import configure_logging, get_logger
@@ -87,8 +91,19 @@ def create_app(
     start_expiry_loop: bool = False,
 ) -> FastAPI:
     """Create authenticated Approval Gateway FastAPI application."""
-    audit = audit_logger or InMemoryAuditLogger()
-    approval_store: ApprovalStore = store or InMemoryApprovalStore()
+    if audit_logger is not None:
+        audit: AuditLogger | InMemoryAuditLogger = audit_logger
+    elif os.getenv("DATABASE_URL"):
+        audit = AuditLogger(os.environ["DATABASE_URL"])
+    else:
+        audit = InMemoryAuditLogger()
+
+    if store is not None:
+        approval_store: ApprovalStore = store
+    elif os.getenv("DATABASE_URL"):
+        approval_store = PostgresApprovalStore(os.environ["DATABASE_URL"])
+    else:
+        approval_store = InMemoryApprovalStore()
 
     async def _expiry_worker() -> None:
         while True:
@@ -108,6 +123,14 @@ def create_app(
                 await task
 
     application = FastAPI(title="TS-Office Approval Gateway", version="0.1.0", lifespan=lifespan)
+
+    @application.middleware("http")
+    async def security_headers(request: Request, call_next: Any) -> Response:
+        resp: Response = await call_next(request)
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        return resp
 
     def _apply_decision(
         *,

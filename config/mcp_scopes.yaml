@@ -36,7 +36,6 @@ agent_scopes:
   enquiry:
     - email.list_unread
     - email.read_message
-    - email.send
   scheduler:
     - calendar.list_events
     - calendar.create_event

@@ -1,0 +1,5 @@
+# Least-privilege Redis ACL template (loaded by Redis on startup)
+user default off
+user admin on >${REDIS_PASSWORD} ~* &* +@all
+user agent_orchestrator on >${REDIS_PASSWORD} ~ts:stream:* ~ts:budget:orchestrator:* ~ts:control:pause* +xadd +xreadgroup +xgroup +xack +get +incrby +incrbyfloat +expire
+user agent_governance on >${REDIS_PASSWORD} ~ts:stream:governance* ~ts:stream:dlq ~ts:budget:governance:* ~ts:control:pause* +xadd +xreadgroup +xgroup +xack +get +set +del +incrby +incrbyfloat +expire

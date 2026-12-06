@@ -1,6 +1,19 @@
+x-hardened-defaults: &hardened_defaults
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 128
+  mem_limit: 512m
+  cpus: "1.0"
+  restart: unless-stopped
+
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.0-pg16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ts_office}
       POSTGRES_USER: ${POSTGRES_USER:-ts_office}
@@ -9,8 +22,6 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./db/migrations:/docker-entrypoint-initdb.d:ro
-    ports:
-      - "5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ts_office} -d ${POSTGRES_DB:-ts_office}"]
       interval: 10s
@@ -21,14 +32,17 @@ services:
       - ts_internal
 
   redis:
-    image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
+    image: redis:7.4-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     environment:
       TZ: Asia/Singapore
     volumes:
       - redis_data:/data
-    ports:
-      - "6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}", "ping"]
       interval: 10s
@@ -38,10 +52,21 @@ services:
     networks:
       - ts_internal
 
+  egress-proxy:
+    image: vimagick/tinyproxy:latest-alpine
+    <<: *hardened_defaults
+    volumes:
+      - ./observability/egress/tinyproxy.conf:/etc/tinyproxy/tinyproxy.conf:ro
+      - ./config/egress_allowlist.txt:/etc/tinyproxy/egress_allowlist.txt:ro
+    networks:
+      - ts_internal
+      - ts_egress
+
   mcp-gateway:
     build:
       context: .
       dockerfile: services/mcp_gateway/Dockerfile
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -69,8 +94,6 @@ services:
       XERO_TENANT_ID: ${XERO_TENANT_ID:-}
     volumes:
       - ./config:/app/config:ro
-    ports:
-      - "127.0.0.1:8001:8001"
     depends_on:
       postgres:
         condition: service_healthy
@@ -81,7 +104,6 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
       - ts_egress
@@ -90,6 +112,7 @@ services:
     build:
       context: .
       dockerfile: services/approval_gateway/Dockerfile
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -102,8 +125,6 @@ services:
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:?TELEGRAM_WEBHOOK_SECRET is required}
     volumes:
       - ./config:/app/config:ro
-    ports:
-      - "127.0.0.1:8002:8002"
     depends_on:
       postgres:
         condition: service_healthy
@@ -114,7 +135,6 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
       - ts_egress
@@ -123,6 +143,7 @@ services:
     build:
       context: .
       dockerfile: services/dashboard/Dockerfile
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
@@ -148,12 +169,11 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
 
   espocrm-db:
-    image: mariadb:11
+    image: mariadb:11.4
     profiles: ["crm"]
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD is required}
@@ -173,7 +193,7 @@ services:
       - ts_internal
 
   espocrm:
-    image: espocrm/espocrm:latest
+    image: espocrm/espocrm:8.4.2
     profiles: ["crm"]
     environment:
       ESPOCRM_DATABASE_HOST: espocrm-db
@@ -199,12 +219,10 @@ services:
       - ts_internal
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v2.55.1
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
-    ports:
-      - "127.0.0.1:9090:9090"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
       interval: 15s
@@ -215,7 +233,7 @@ services:
       - ts_internal
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:11.3.0
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
@@ -241,14 +259,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.orchestrator.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_ORCHESTRATOR:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -263,10 +285,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-enquiry:
     build:
@@ -274,14 +294,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.enquiry.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_ENQUIRY:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -296,10 +320,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-crm:
     build:
@@ -307,14 +329,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.crm.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_CRM:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -329,10 +355,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-scheduler:
     build:
@@ -340,14 +364,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.scheduler.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_SCHEDULER:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -362,10 +390,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-finance:
     build:
@@ -373,14 +399,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.finance.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_FINANCE:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -395,10 +425,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-proposals:
     build:
@@ -406,14 +434,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.proposals.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_PROPOSALS:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -428,10 +460,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-training-ops:
     build:
@@ -439,14 +469,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.training_ops.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_TRAINING_OPS:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -461,10 +495,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-content:
     build:
@@ -472,14 +504,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.content.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_CONTENT:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -494,10 +530,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-research:
     build:
@@ -505,14 +539,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.research.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_RESEARCH:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -525,10 +563,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-knowledge:
     build:
@@ -536,14 +572,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.knowledge.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-sonnet-4-6}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
       MCP_AGENT_TOKEN: ${MCP_TOKEN_KNOWLEDGE:-}
       APPROVAL_CREATE_TOKEN: ${APPROVAL_CREATE_TOKEN:?APPROVAL_CREATE_TOKEN is required}
     volumes:
@@ -558,10 +598,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
   agent-governance:
     build:
@@ -569,14 +607,18 @@ services:
       dockerfile: agents/Dockerfile.agent
       args:
         AGENT_APP: agents.governance.main:app
+    <<: *hardened_defaults
     environment:
       TZ: Asia/Singapore
       GOVERNANCE_LLM_PROVIDER: ${GOVERNANCE_LLM_PROVIDER:-openai}
       GOVERNANCE_LLM_MODEL: ${GOVERNANCE_LLM_MODEL:-gpt-4o}
       GOVERNANCE_LLM_BASE_URL: ${GOVERNANCE_LLM_BASE_URL:-}
       GOVERNANCE_API_KEY: ${GOVERNANCE_API_KEY:-}
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,redis,mcp-gateway,approval-gateway,dashboard
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       REDIS_URL: ${REDIS_URL:?REDIS_URL is required}
+      BUS_SIGNING_SECRET: ${BUS_SIGNING_SECRET:?BUS_SIGNING_SECRET is required}
     volumes:
       - ./config:/app/config:ro
     depends_on:
@@ -589,10 +631,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
     networks:
       - ts_internal
-      - ts_egress
 
 volumes:
   postgres_data:
@@ -605,5 +645,6 @@ volumes:
 networks:
   ts_internal:
     driver: bridge
+    internal: true
   ts_egress:
     driver: bridge

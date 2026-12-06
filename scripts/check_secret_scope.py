@@ -75,6 +75,15 @@ def validate_compose_secrets(compose_path: Path) -> list[str]:
             if bad:
                 errors.append(f"Service '{svc_name}' has forbidden secrets: {bad}")
 
+        if svc_name.startswith("agent-"):
+            nets = svc_cfg.get("networks", [])
+            if "ts_egress" in nets:
+                errors.append(f"Agent '{svc_name}' must not attach directly to 'ts_egress'")
+
+        img = str(svc_cfg.get("image", ""))
+        if img.endswith(":latest"):
+            errors.append(f"Service '{svc_name}' uses unpinned ':latest' image tag: {img}")
+
     return errors
 
 

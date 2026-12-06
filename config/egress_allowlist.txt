@@ -1,0 +1,10 @@
+# Allow-listed outbound domains for TS-Office egress proxy
+api.anthropic.com
+api.openai.com
+imap.ionos.com
+smtp.ionos.com
+api.telegram.org
+oauth2.googleapis.com
+www.googleapis.com
+api.xero.com
+identity.xero.com

@@ -1,13 +1,16 @@
-"""Redis Streams message bus with consumer groups and dead-letter queue."""
+"""Redis Streams message bus with HMAC-signed TaskMessages and dead-letter queue."""
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from typing import Any
 
 import redis
 
 from ts_agent_core.models import TaskMessage
+from ts_agent_core.secrets import require_secret
 
 DLQ_STREAM = "ts:stream:dlq"
 MAX_HOPS = 10
@@ -18,14 +21,45 @@ def stream_name(agent_id: str) -> str:
     return f"ts:stream:{agent_id}"
 
 
+def sign_task_message(message: TaskMessage) -> str:
+    """Compute HMAC-SHA256 signature over immutable TaskMessage routing fields."""
+    secret = require_secret("BUS_SIGNING_SECRET", min_length=32).encode("utf-8")
+    canonical = json.dumps(
+        {
+            "task_id": str(message.task_id),
+            "trace_id": message.trace_id,
+            "source_agent": message.source_agent,
+            "target_agent": message.target_agent,
+            "task_type": message.task_type,
+            "hop_count": message.hop_count,
+            "payload": message.payload,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hmac.new(secret, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def verify_task_message(message: TaskMessage) -> bool:
+    """Verify TaskMessage HMAC-SHA256 signature in constant time."""
+    if not message.signature:
+        return False
+    expected = sign_task_message(message)
+    return hmac.compare_digest(message.signature, expected)
+
+
 class MessageBus:
-    """Durable task queue over Redis Streams."""
+    """Durable, authenticated task queue over Redis Streams."""
 
     def __init__(self, redis_client: redis.Redis[Any]) -> None:
         self.redis = redis_client
 
     def publish(self, message: TaskMessage) -> str:
-        """Publish a TaskMessage to the target agent's stream (or DLQ if hop limit exceeded)."""
+        """Sign and publish a TaskMessage to target stream (or DLQ if hop limit exceeded)."""
+        if not message.signature:
+            message.signature = sign_task_message(message)
+
         if message.hop_count > MAX_HOPS:
             entry_id = self.redis.xadd(
                 DLQ_STREAM,
@@ -55,7 +89,7 @@ class MessageBus:
         count: int = 1,
         block_ms: int = 2000,
     ) -> list[tuple[str, TaskMessage]]:
-        """Read pending/new messages for an agent."""
+        """Read and verify signed messages for an agent; reject forged messages to DLQ."""
         self.ensure_group(agent_id, group)
         entries: Any = self.redis.xreadgroup(
             group,
@@ -67,11 +101,18 @@ class MessageBus:
         results: list[tuple[str, TaskMessage]] = []
         for _stream, messages in entries or []:
             for msg_id, fields in messages:
+                decoded_id = msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id)
                 raw_payload = fields.get(b"payload") or fields.get("payload")
                 if isinstance(raw_payload, bytes):
                     raw_payload = raw_payload.decode("utf-8")
                 task = TaskMessage.model_validate(json.loads(raw_payload))
-                decoded_id = msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id)
+                if not verify_task_message(task):
+                    self.redis.xadd(
+                        DLQ_STREAM,
+                        {"reason": "invalid_signature", "payload": raw_payload},
+                    )
+                    self.ack(agent_id, decoded_id, group)
+                    continue
                 results.append((decoded_id, task))
         return results
 
