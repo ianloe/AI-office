@@ -4,6 +4,24 @@
 
 Multi-agent AI back office for **Tactics Solutions** (Singapore), an independent advisory, training, and speaking practice run by Ian Loe. Runs entirely from Docker Compose with strict least-privilege tool access, human-in-the-loop approvals, and independent governance auditing.
 
+## Business Functions & Agent Capabilities
+
+TS-Office automates back-office workflows across 11 specialised agents (each in its own container, governed by `L0`-`L3` autonomy levels in [config/autonomy.yaml](config/autonomy.yaml)):
+
+| # | Agent | Business Functions |
+|---|---|---|
+| 0 | **Orchestrator (Chief of Staff)** | Routes tasks across agents, resolves priority conflicts, owns the task board, and produces a **07:30 SGT daily briefing** and **Friday weekly summary**. |
+| 1 | **Enquiry Agent** | Monitors the shared inbox (`enquiries@tacticssolutions.sg` via IONOS IMAP), quarantines untrusted inputs, classifies consulting/training/speaking/media enquiries, extracts key facts (organisation, need, budget signals, dates, urgency), drafts replies in Ian's voice, and triggers CRM/scheduling workflows. |
+| 2 | **Scheduler Agent** | Checks Google Calendar availability in `Asia/Singapore`, avoids clashes, protects focus blocks and 30-minute travel buffers, proposes 3 SGT slots, prepares agendas, and queues external calendar invites with Meet/Zoom links for approval. |
+| 3 | **CRM Agent** | Single owner of EspoCRM: deduplicates contacts and organisations, enriches records, logs every interaction, tracks pipeline stages, and flags **stale deals (14+ days untouched)**. |
+| 4 | **Finance Agent** | Drafts quotes and invoices (**SGD** default, **USD** for overseas clients, **9% Singapore GST**), tracks payment status, drafts escalating overdue invoice chasers (gentle/firm/formal), logs expenses, and builds monthly cash + pipeline-weighted forecasts (never moves money or submits IRAS filings). |
+| 5 | **Proposals & Contracts Agent** | Generates **A4** proposals, statements of work (SOWs), and training quotations from templates using CRM context, and flags non-standard commercial/legal clauses (e.g. unlimited liability, Net 60/90, IP assignment, exclusivity) for Ian's review. |
+| 6 | **Training Operations Agent** | Manages workshop and course operations: participant registrations, joining instructions, materials distribution, attendance tracking, feedback forms, **A4 completion certificate drafts**, and post-course follow-ups. |
+| 7 | **Content & Marketing Agent** | Drafts LinkedIn posts, article outlines, newsletters, and speaker-bio variants from source material and maintains the content calendar (**draft-only `L0`**, never auto-posts). |
+| 8 | **Research & Intelligence Agent** | Produces pre-meeting client/attendee briefs, regulatory & market watch (AI governance, **MAS, PDPC, IMDA**), and competitor tracking, with verified `https://` source URLs on every claim. |
+| 9 | **Governance & Audit Agent** | Independent oversight (separate LLM provider/model and credentials): reviews the immutable audit log, verifies hash-chain integrity, detects prompt-injection attempts and cross-client leaks, enforces budgets, and can pause any offending agent. |
+| 10 | **Knowledge & Admin Agent** | Files documents to Google Drive with consistent naming (`YYYY-MM-DD_<Client>_<DocType>_<Title>`), maintains a client-isolated `pgvector` knowledge base of past proposals/materials/FAQs, and handles routine admin. |
+
 ## Architecture
 
 ```mermaid
