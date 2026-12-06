@@ -1,5 +1,6 @@
 .env
 .DS_Store
+.smbdelete*
 .venv/
 __pycache__/
 *.py[cod]
