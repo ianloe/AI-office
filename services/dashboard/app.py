@@ -23,6 +23,7 @@ from services.dashboard.admin import create_admin_router
 from ts_agent_core.audit import AuditLogger, InMemoryAuditLogger
 from ts_agent_core.budgets import PAUSE_ALL_KEY
 from ts_agent_core.config import Settings, get_settings
+from ts_agent_core.http_hardening import apply_fastapi_hardening
 from ts_agent_core.logging import configure_logging
 from ts_agent_core.secrets import require_secret, verify_password
 
@@ -78,7 +79,15 @@ def create_app(
     audit = audit_logger or InMemoryAuditLogger()
     failed_logins: dict[str, tuple[int, float]] = {}
 
-    application = FastAPI(title="TS-Office Dashboard", version="0.1.0")
+    is_prod = os.getenv("TS_ENV", "development").lower() == "production"
+    application = FastAPI(
+        title="TS-Office Dashboard",
+        version="0.1.0",
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
+    )
+    apply_fastapi_hardening(application)
     assets_dir = Path("docs/assets").resolve()
     if assets_dir.exists():
         application.mount("/static", StaticFiles(directory=str(assets_dir)), name="static")

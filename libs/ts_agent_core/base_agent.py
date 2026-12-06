@@ -118,7 +118,8 @@ class BaseAgent(ABC):
             payload={"error": str(last_exc)},
             status="error",
         )
-        assert last_exc is not None
+        if last_exc is None:
+            raise RuntimeError("LLM completion failed without an exception")
         raise last_exc
 
     async def call_tool(

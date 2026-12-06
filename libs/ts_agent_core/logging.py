@@ -1,8 +1,9 @@
-"""Structured JSON logging and Prometheus metrics for TS-Office."""
+"""Structured JSON logging with secret redaction and Prometheus metrics."""
 
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from typing import Any
 
@@ -30,6 +31,42 @@ AGENT_TASK_DURATION = Histogram(
     ["agent_id", "task_type"],
 )
 
+_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"bot\d+:[A-Za-z0-9_-]{20,}"), "bot[REDACTED_TELEGRAM_TOKEN]"),
+    (re.compile(r"Bearer\s+[A-Za-z0-9._-]+", re.IGNORECASE), "Bearer [REDACTED]"),
+    (re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}"), "[REDACTED_ANTHROPIC_KEY]"),
+    (re.compile(r"sk-[A-Za-z0-9_-]{16,}"), "[REDACTED_API_KEY]"),
+]
+_SENSITIVE_LOG_KEYS = frozenset({"authorization", "api_key", "password", "token", "secret"})
+
+
+def redact_sensitive_text(value: str) -> str:
+    """Redact Telegram bot tokens, Bearer headers, and API keys from log strings."""
+    out = value
+    for pat, repl in _SECRET_PATTERNS:
+        out = pat.sub(repl, out)
+    return out
+
+
+def _redact_value(val: Any) -> Any:
+    if isinstance(val, str):
+        return redact_sensitive_text(val)
+    if isinstance(val, dict):
+        return {
+            k: ("[REDACTED]" if str(k).lower() in _SENSITIVE_LOG_KEYS else _redact_value(v))
+            for k, v in val.items()
+        }
+    if isinstance(val, list):
+        return [_redact_value(item) for item in val]
+    return val
+
+
+def redact_secrets_processor(
+    _logger: Any, _method_name: str, event_dict: dict[str, Any]
+) -> dict[str, Any]:
+    """Structlog processor that redacts tokens, keys, and Authorization headers."""
+    return dict(_redact_value(event_dict))
+
 
 def configure_logging(service_name: str, level: str = "INFO") -> None:
     """Configure structlog for JSON output in Asia/Singapore timezone."""
@@ -43,6 +80,7 @@ def configure_logging(service_name: str, level: str = "INFO") -> None:
             structlog.contextvars.merge_contextvars,
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=False),
+            redact_secrets_processor,
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
             structlog.processors.JSONRenderer(),

@@ -21,6 +21,7 @@ from services.mcp_gateway.tokens import (
 )
 from ts_agent_core.audit import AuditLogger, InMemoryAuditLogger
 from ts_agent_core.config import Settings, get_settings
+from ts_agent_core.http_hardening import apply_fastapi_hardening
 from ts_agent_core.logging import configure_logging, get_logger
 from ts_agent_core.models import ToolCallRequest, ToolCallResponse
 
@@ -80,7 +81,15 @@ def create_app(
     jti_store: ConsumedTokenStore = consumed_store or InMemoryConsumedTokenStore()
     send_timestamps: dict[str, list[float]] = {}
 
-    application = FastAPI(title="TS-Office MCP Gateway", version="0.1.0")
+    is_prod = os.getenv("TS_ENV", "development").lower() == "production"
+    application = FastAPI(
+        title="TS-Office MCP Gateway",
+        version="0.1.0",
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
+    )
+    apply_fastapi_hardening(application)
 
     @application.middleware("http")
     async def security_headers(request: Request, call_next: Any) -> Response:

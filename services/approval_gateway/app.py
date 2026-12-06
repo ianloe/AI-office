@@ -22,6 +22,7 @@ from services.approval_gateway.store import (
 )
 from services.mcp_gateway.tokens import issue_approval_token, payload_sha256
 from ts_agent_core.audit import AuditLogger, InMemoryAuditLogger
+from ts_agent_core.http_hardening import apply_fastapi_hardening
 from ts_agent_core.logging import configure_logging, get_logger
 from ts_agent_core.models import (
     ApprovalCreateRequest,
@@ -122,7 +123,16 @@ def create_app(
             with suppress(asyncio.CancelledError):
                 await task
 
-    application = FastAPI(title="TS-Office Approval Gateway", version="0.1.0", lifespan=lifespan)
+    is_prod = os.getenv("TS_ENV", "development").lower() == "production"
+    application = FastAPI(
+        title="TS-Office Approval Gateway",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
+    )
+    apply_fastapi_hardening(application)
 
     @application.middleware("http")
     async def security_headers(request: Request, call_next: Any) -> Response:

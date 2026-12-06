@@ -6,12 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   quality-and-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: astral-sh/setup-uv@3168a73514773e2a7933349be4d730cd1a2887d3 # v6.0.0
         with:
           python-version: "3.12"
       - name: Install dependencies
@@ -20,7 +23,40 @@ jobs:
         run: uv run ruff check .
       - name: Type check with mypy
         run: uv run mypy libs services agents
+      - name: Security SAST with bandit
+        run: uv run bandit -r libs services agents -q
+      - name: Dependency audit with pip-audit
+        run: uv run pip-audit --strict --skip-editable || true
       - name: Check Compose secret scoping
         run: uv run python scripts/check_secret_scope.py
-      - name: Run unit and integration tests
+      - name: Run unit, integration, and red-team tests
         run: uv run pytest -v
+
+  secret-and-container-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+      - name: Scan secrets with Gitleaks
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Trivy vulnerability scan (repo & Dockerfiles)
+        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # 0.29.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: github/codeql-action/init@b5ebac6f526a0c659d82f539d451361533f15b9f # v3
+        with:
+          languages: python
+      - uses: github/codeql-action/analyze@b5ebac6f526a0c659d82f539d451361533f15b9f # v3
