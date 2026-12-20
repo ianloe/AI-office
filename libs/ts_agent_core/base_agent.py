@@ -83,8 +83,8 @@ class BaseAgent(ABC):
                     ),
                 )
                 conn.commit()
-        except Exception:
-            pass
+        except Exception as exc:
+            self.log.warning("persist_usage_failed", error=str(exc))
 
     async def call_llm(
         self,
