@@ -13,8 +13,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+import psycopg
 import redis
-from fastapi import FastAPI, Form, Request, Response
+from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -72,11 +73,17 @@ def create_app(
     skills_dir: Path | None = None,
     audit_logger: AuditLogger | InMemoryAuditLogger | None = None,
     admin_enabled: bool | None = None,
+    approval_http: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     """Create the authenticated Dashboard FastAPI application."""
     cfg = settings or get_settings()
     r_client = redis_client
-    audit = audit_logger or InMemoryAuditLogger()
+    if audit_logger is not None:
+        audit: AuditLogger | InMemoryAuditLogger = audit_logger
+    elif os.getenv("DATABASE_URL"):
+        audit = AuditLogger(os.environ["DATABASE_URL"])
+    else:
+        audit = InMemoryAuditLogger()
     failed_logins: dict[str, tuple[int, float]] = {}
 
     is_prod = os.getenv("TS_ENV", "development").lower() == "production"
@@ -292,6 +299,133 @@ def create_app(
             "approvals_pending": len([a for a in approvals if a.get("status") == "pending"]),
         }
 
+    def _approval_headers() -> dict[str, str]:
+        reviewer_tok = os.getenv("APPROVAL_REVIEWER_TOKEN", "")
+        return {"Authorization": f"Bearer {reviewer_tok}"} if reviewer_tok else {}
+
+    @application.get("/api/approvals")
+    async def list_approvals(status: str | None = None) -> dict[str, Any]:
+        params = {"status": status} if status else None
+        if approval_http is not None:
+            resp = await approval_http.get(
+                "/approvals", params=params, headers=_approval_headers()
+            )
+        else:
+            async with httpx.AsyncClient(timeout=10.0) as http:
+                resp = await http.get(
+                    f"{cfg.approval_gateway_url}/approvals",
+                    params=params,
+                    headers=_approval_headers(),
+                )
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=resp.status_code, detail=resp.text[:300])
+        data: dict[str, Any] = resp.json()
+        return data
+
+    @application.post("/api/approvals/{approval_id}/decide")
+    async def decide_approval(approval_id: str, request: Request) -> dict[str, Any]:
+        payload: dict[str, Any] = await request.json()
+        # Only forward allow-listed decision fields; reviewer is derived server-side.
+        body = {
+            "decision": payload.get("decision"),
+            "review_note": payload.get("review_note"),
+            "edited_payload": payload.get("edited_payload"),
+        }
+        if approval_http is not None:
+            resp = await approval_http.post(
+                f"/approvals/{approval_id}/decide",
+                json=body,
+                headers=_approval_headers(),
+            )
+        else:
+            async with httpx.AsyncClient(timeout=35.0) as http:
+                resp = await http.post(
+                    f"{cfg.approval_gateway_url}/approvals/{approval_id}/decide",
+                    json=body,
+                    headers=_approval_headers(),
+                )
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=resp.status_code, detail=resp.text[:300])
+        data: dict[str, Any] = resp.json()
+        return data
+
+    @application.get("/api/tasks")
+    async def list_tasks() -> dict[str, Any]:
+        db_url = os.getenv("DATABASE_URL", "")
+        if not db_url:
+            return {"tasks": [], "count": 0}
+        try:
+            with psycopg.connect(db_url) as conn, conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT task_id, trace_id, source_agent, target_agent,
+                           task_type, status, priority, error, created_at, updated_at
+                    FROM tasks
+                    ORDER BY created_at DESC
+                    LIMIT 100
+                    """
+                )
+                rows = cur.fetchall()
+            items = [
+                {
+                    "task_id": str(r[0]),
+                    "trace_id": r[1],
+                    "source_agent": r[2],
+                    "target_agent": r[3],
+                    "task_type": r[4],
+                    "status": r[5],
+                    "priority": r[6],
+                    "error": r[7],
+                    "created_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
+                    "updated_at": r[9].isoformat() if hasattr(r[9], "isoformat") else str(r[9]),
+                }
+                for r in rows
+            ]
+            return {"tasks": items, "count": len(items)}
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to load tasks: {exc}") from exc
+
+    @application.get("/api/audit")
+    async def list_audit_events(limit: int = 100) -> dict[str, Any]:
+        safe_limit = max(1, min(limit, 500))
+        if isinstance(audit, InMemoryAuditLogger):
+            events = list(reversed(audit.events[-safe_limit:]))
+            return {"events": events, "count": len(events)}
+        db_url = os.getenv("DATABASE_URL", "")
+        if not db_url:
+            return {"events": [], "count": 0}
+        try:
+            with psycopg.connect(db_url) as conn, conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, trace_id, agent_id, event_type, action, status,
+                           payload, prev_hash, event_hash, created_at
+                    FROM audit_events
+                    ORDER BY id DESC
+                    LIMIT %s
+                    """,
+                    (safe_limit,),
+                )
+                rows = cur.fetchall()
+            items = [
+                {
+                    "id": r[0],
+                    "trace_id": r[1],
+                    "agent_id": r[2],
+                    "event_type": r[3],
+                    "action": r[4],
+                    "status": r[5],
+                    "payload": r[6],
+                    "prev_hash": r[7],
+                    "event_hash": r[8],
+                    "created_at": r[9].isoformat() if hasattr(r[9], "isoformat") else str(r[9]),
+                }
+                for r in rows
+            ]
+            return {"events": items, "count": len(items)}
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to load audit log: {exc}") from exc
+
     @application.get("/", response_class=HTMLResponse)
     async def index() -> str:
         agent_rows = "".join(
@@ -355,13 +489,17 @@ def create_app(
     </div>
   </header>
   <div class="grid">
-    <section class="card">
-      <h2>Approval Queue</h2>
-      <p>Pending approvals from <code>approval-gateway</code> appear here for Ian Loe.</p>
+    <section class="card" style="grid-column: 1 / -1;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2>Approval Queue</h2>
+        <button onclick="loadAll()">Refresh</button>
+      </div>
+      <div id="approval_msg" style="font-size:0.9rem; margin-bottom:0.5rem;"></div>
+      <div id="approval_list">Loading approvals...</div>
     </section>
     <section class="card">
       <h2>Task Board</h2>
-      <p>Active inter-agent tasks routed via Redis Streams.</p>
+      <div id="task_list">Loading tasks...</div>
     </section>
     <section class="card">
       <h2>Agent Budgets &amp; Status</h2>
@@ -370,9 +508,9 @@ def create_app(
         <tbody>{agent_rows}</tbody>
       </table>
     </section>
-    <section class="card">
+    <section class="card" style="grid-column: 1 / -1;">
       <h2>Audit Log Viewer</h2>
-      <p>Immutable hash-chained events recorded in PostgreSQL.</p>
+      <div id="audit_list">Loading audit events...</div>
     </section>
   </div>
   <script>
@@ -382,7 +520,176 @@ def create_app(
     }}
     async function postCtrl(url) {{
       await fetch(url, {{method:'POST', headers: {{'X-CSRF-Token': getCsrf()}}}});
+      await loadAll();
     }}
+    function el(tag, text, cls) {{
+      const n = document.createElement(tag);
+      if (text !== undefined && text !== null) n.textContent = String(text);
+      if (cls) n.className = cls;
+      return n;
+    }}
+    async function decide(approvalId, decision, textareaId, noteId) {{
+      const msg = document.getElementById('approval_msg');
+      msg.textContent = '';
+      let editedPayload = null;
+      if (decision === 'approved') {{
+        const raw = document.getElementById(textareaId).value;
+        try {{
+          editedPayload = JSON.parse(raw);
+        }} catch (e) {{
+          msg.textContent = 'Invalid JSON in edited payload: ' + e.message;
+          return;
+        }}
+      }}
+      const note = document.getElementById(noteId).value || null;
+      const res = await fetch('/api/approvals/' + encodeURIComponent(approvalId) + '/decide', {{
+        method: 'POST',
+        headers: {{'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf()}},
+        body: JSON.stringify({{
+          decision: decision,
+          review_note: note,
+          edited_payload: editedPayload
+        }})
+      }});
+      const txt = await res.text();
+      msg.textContent = res.ok
+        ? ('Updated approval ' + approvalId)
+        : ('Error ' + res.status + ': ' + txt);
+      await loadAll();
+    }}
+    async function loadApprovals() {{
+      const box = document.getElementById('approval_list');
+      box.textContent = '';
+      const res = await fetch('/api/approvals');
+      if (!res.ok) {{ box.textContent = 'Failed to load approvals (' + res.status + ').'; return; }}
+      const data = await res.json();
+      const items = data.approvals || [];
+      if (!items.length) {{ box.textContent = 'No approvals found.'; return; }}
+      items.forEach(a => {{
+        const wrap = el('div', null, 'card');
+        wrap.style.marginBottom = '0.75rem';
+        const title = el('h3', a.summary + ' [' + a.status + ']');
+        wrap.appendChild(title);
+        const meta = el(
+          'p',
+          'ID: ' + a.approval_id + ' | Agent: ' + a.agent_id +
+          ' | Action: ' + a.action_type + ' | Tool: ' + (a.mcp_tool || 'none (draft-only)')
+        );
+        meta.style.fontSize = '0.85rem';
+        wrap.appendChild(meta);
+        if (a.execution_error) {{
+          const err = el('p', 'Execution error: ' + a.execution_error);
+          err.style.color = '#dc2626';
+          wrap.appendChild(err);
+        }}
+        const taId = 'payload-' + a.approval_id;
+        const noteId = 'note-' + a.approval_id;
+        const ta = document.createElement('textarea');
+        ta.id = taId;
+        ta.style.width = '100%';
+        ta.style.minHeight = '110px';
+        ta.style.fontFamily = 'ui-monospace, Menlo, monospace';
+        const shown = a.final_payload || a.edited_payload || a.draft_payload || {{}};
+        ta.value = JSON.stringify(shown, null, 2);
+        ta.readOnly = a.status !== 'pending';
+        if (
+          a.status === 'pending' &&
+          Array.isArray(shown.proposed_slots) &&
+          shown.proposed_slots.length
+        ) {{
+          const slotBox = el('div', null);
+          slotBox.style.marginBottom = '0.5rem';
+          slotBox.appendChild(el('strong', 'Choose 1 SGT slot to book:'));
+          shown.proposed_slots.forEach((slot, idx) => {{
+            const lbl = document.createElement('label');
+            lbl.style.display = 'block';
+            lbl.style.fontWeight = 'normal';
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'slot-' + a.approval_id;
+            radio.onchange = () => {{
+              try {{
+                const cur = JSON.parse(ta.value);
+                cur.start = slot.start;
+                cur.end = slot.end;
+                ta.value = JSON.stringify(cur, null, 2);
+              }} catch (_e) {{}}
+            }};
+            lbl.appendChild(radio);
+            lbl.appendChild(document.createTextNode(' ' + slot.start + ' -> ' + slot.end));
+            slotBox.appendChild(lbl);
+          }});
+          wrap.appendChild(slotBox);
+        }}
+        wrap.appendChild(ta);
+        if (a.status === 'pending') {{
+          const note = document.createElement('input');
+          note.id = noteId;
+          note.placeholder = 'Optional review note';
+          note.style.marginTop = '0.4rem';
+          note.style.width = '60%';
+          wrap.appendChild(note);
+          const btnBar = document.createElement('div');
+          btnBar.style.marginTop = '0.5rem';
+          const okBtn = el('button', a.mcp_tool ? 'Approve & Execute' : 'Approve Draft', 'ok');
+          okBtn.style.marginRight = '0.5rem';
+          okBtn.onclick = () => decide(a.approval_id, 'approved', taId, noteId);
+          const rejBtn = el('button', 'Reject', 'danger');
+          rejBtn.onclick = () => decide(a.approval_id, 'rejected', taId, noteId);
+          btnBar.appendChild(okBtn);
+          btnBar.appendChild(rejBtn);
+          wrap.appendChild(btnBar);
+        }}
+        box.appendChild(wrap);
+      }});
+    }}
+    async function loadTasks() {{
+      const box = document.getElementById('task_list');
+      box.textContent = '';
+      const res = await fetch('/api/tasks');
+      if (!res.ok) {{ box.textContent = 'Failed to load tasks.'; return; }}
+      const data = await res.json();
+      const rows = data.tasks || [];
+      if (!rows.length) {{ box.textContent = 'No tasks recorded yet.'; return; }}
+      const tbl = document.createElement('table');
+      const head = document.createElement('tr');
+      ['Target', 'Type', 'Status', 'Trace'].forEach(h => head.appendChild(el('th', h)));
+      tbl.appendChild(head);
+      rows.forEach(t => {{
+        const tr = document.createElement('tr');
+        [t.target_agent, t.task_type, t.status, t.trace_id].forEach(
+          v => tr.appendChild(el('td', v))
+        );
+        tbl.appendChild(tr);
+      }});
+      box.appendChild(tbl);
+    }}
+    async function loadAudit() {{
+      const box = document.getElementById('audit_list');
+      box.textContent = '';
+      const res = await fetch('/api/audit?limit=50');
+      if (!res.ok) {{ box.textContent = 'Failed to load audit log.'; return; }}
+      const data = await res.json();
+      const rows = data.events || [];
+      if (!rows.length) {{ box.textContent = 'No audit events recorded yet.'; return; }}
+      const tbl = document.createElement('table');
+      const head = document.createElement('tr');
+      ['Time', 'Agent', 'Type', 'Action', 'Status', 'Trace'].forEach(
+        h => head.appendChild(el('th', h))
+      );
+      tbl.appendChild(head);
+      rows.forEach(e => {{
+        const tr = document.createElement('tr');
+        [e.created_at || '', e.agent_id, e.event_type, e.action, e.status, e.trace_id]
+          .forEach(v => tr.appendChild(el('td', v)));
+        tbl.appendChild(tr);
+      }});
+      box.appendChild(tbl);
+    }}
+    async function loadAll() {{
+      await Promise.all([loadApprovals(), loadTasks(), loadAudit()]);
+    }}
+    loadAll();
   </script>
 </body>
 </html>"""

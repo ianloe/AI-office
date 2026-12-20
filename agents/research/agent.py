@@ -20,11 +20,11 @@ RESEARCH_PROMPT = (
 
 
 def validate_sourced_claims(claims: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Filter or validate that every claim carries a valid http(s) source_url."""
+    """Filter or validate that every claim carries a valid https:// source_url."""
     verified: list[dict[str, Any]] = []
     for item in claims:
         url = str(item.get("source_url", "")).strip()
-        if url.startswith(("http://", "https://")):
+        if url.startswith("https://"):
             verified.append(
                 {
                     "claim": sanitise_british_output(str(item.get("claim", ""))),

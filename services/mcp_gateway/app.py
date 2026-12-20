@@ -8,17 +8,28 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import redis
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from services.mcp_gateway.accounting_xero import XeroDraftConnector
 from services.mcp_gateway.connectors import ConnectorState, build_stateful_handlers
 from services.mcp_gateway.email_imap_smtp import ImapSmtpEmailConnector
+from services.mcp_gateway.espocrm import EspoCrmConnector
+from services.mcp_gateway.google_connectors import (
+    GoogleCalendarConnector,
+    GoogleDriveConnector,
+    GoogleOAuthConfig,
+    GoogleOAuthTokenProvider,
+)
 from services.mcp_gateway.tokens import (
     ConsumedTokenStore,
     InMemoryConsumedTokenStore,
+    RedisConsumedTokenStore,
     verify_agent_token,
     verify_approval_token,
 )
+from services.mcp_gateway.web_fetch import safe_fetch_url
 from ts_agent_core.audit import AuditLogger, InMemoryAuditLogger
 from ts_agent_core.config import Settings, get_settings
 from ts_agent_core.http_hardening import apply_fastapi_hardening
@@ -36,7 +47,7 @@ _MAX_EMAILS_PER_HOUR = 20
 
 
 def validate_email_send_args(args: dict[str, Any]) -> None:
-    """Validate single recipient, block header injection/CC/BCC, and cap body size (H4)."""
+    """Validate single recipient, block header injection/CC/BCC, allow-list, and size (H4)."""
     if args.get("cc") or args.get("bcc"):
         raise HTTPException(status_code=400, detail="CC and BCC fields are prohibited")
     to_raw = str(args.get("to", "")).strip()
@@ -44,6 +55,14 @@ def validate_email_send_args(args: dict[str, Any]) -> None:
         raise HTTPException(status_code=400, detail="Invalid or multiple recipients rejected")
     if not _EMAIL_ADDR_RE.match(to_raw):
         raise HTTPException(status_code=400, detail="Recipient must be a single valid email")
+    allowlist_raw = os.getenv("EMAIL_ALLOWLIST", "").strip()
+    if allowlist_raw:
+        allowed = {addr.strip().lower() for addr in allowlist_raw.split(",") if addr.strip()}
+        if to_raw.lower() not in allowed:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Recipient '{to_raw}' is not in EMAIL_ALLOWLIST",
+            )
     subject = str(args.get("subject", ""))
     if any(ch in subject for ch in ("\r", "\n")):
         raise HTTPException(status_code=400, detail="Header injection in subject rejected")
@@ -52,14 +71,76 @@ def validate_email_send_args(args: dict[str, Any]) -> None:
         raise HTTPException(status_code=400, detail="Email body exceeds maximum allowed length")
 
 
+def _check_and_record_email_rate(
+    agent_id: str,
+    redis_client: redis.Redis[Any] | None,
+    send_timestamps: dict[str, list[float]],
+    max_per_hour: int = _MAX_EMAILS_PER_HOUR,
+) -> bool:
+    """Return True if under hourly cap and record send timestamp; False if rate-limited."""
+    now_ts = time.time()
+    window_start = now_ts - 3600.0
+    if redis_client is not None:
+        key = f"ts:email_rate:{agent_id}"
+        member = f"{now_ts:.6f}-{os.urandom(4).hex()}"
+        pipe = redis_client.pipeline()
+        pipe.zremrangebyscore(key, 0, window_start)
+        pipe.zcard(key)
+        _, count = pipe.execute()
+        if int(count) >= max_per_hour:
+            return False
+        pipe2 = redis_client.pipeline()
+        pipe2.zadd(key, {member: now_ts})
+        pipe2.expire(key, 3700)
+        pipe2.execute()
+        return True
+
+    recent = [t for t in send_timestamps.get(agent_id, []) if t > window_start]
+    if len(recent) >= max_per_hour:
+        return False
+    recent.append(now_ts)
+    send_timestamps[agent_id] = recent
+    return True
+
+
 def build_default_handlers() -> dict[str, ToolHandler]:
-    """Build default connector handlers, using IONOS IMAP/SMTP when enabled."""
+    """Build default connector handlers, wiring live backends when enabled."""
     _, handlers = build_stateful_handlers(ConnectorState())
+
+    # Gap #8: always wire SSRF-hardened web.fetch_url
+    async def _web_fetch_url(args: dict[str, Any]) -> dict[str, Any]:
+        return await safe_fetch_url(str(args.get("url", "")))
+
+    handlers["web.fetch_url"] = _web_fetch_url
+
     if os.getenv("EMAIL_BACKEND", "mock").lower() == "imap_smtp":
         email_conn = ImapSmtpEmailConnector()
         handlers["email.list_unread"] = email_conn.list_unread
         handlers["email.read_message"] = email_conn.read_message
         handlers["email.send"] = email_conn.send
+
+    if os.getenv("CRM_BACKEND", "mock").lower() == "espocrm":
+        crm_conn = EspoCrmConnector()
+        handlers["crm.search"] = crm_conn.search
+        handlers["crm.upsert_record"] = crm_conn.upsert_record
+        handlers["crm.log_note"] = crm_conn.log_note
+
+    if os.getenv("GOOGLE_BACKEND", "mock").lower() == "google":
+        g_cfg = GoogleOAuthConfig.from_env()
+        g_tok = GoogleOAuthTokenProvider(g_cfg)
+        cal_conn = GoogleCalendarConnector(g_tok, calendar_id=g_cfg.calendar_id)
+        drv_conn = GoogleDriveConnector(g_tok, default_folder_id=g_cfg.drive_folder_id)
+        handlers["calendar.list_events"] = cal_conn.list_events
+        handlers["calendar.create_event"] = cal_conn.create_event
+        handlers["drive.list_files"] = drv_conn.list_files
+        handlers["drive.upload_file"] = drv_conn.upload_file
+
+    if os.getenv("ACCOUNTING_BACKEND", "mock").lower() == "xero":
+        xero_conn = XeroDraftConnector()
+        handlers["accounting.list_invoices"] = xero_conn.list_invoices
+        handlers["accounting.create_draft_invoice"] = xero_conn.create_draft_invoice
+        handlers["accounting.log_expense"] = xero_conn.log_expense
+
     return handlers
 
 
@@ -68,6 +149,7 @@ def create_app(
     audit_logger: AuditLogger | InMemoryAuditLogger | None = None,
     handlers: dict[str, ToolHandler] | None = None,
     consumed_store: ConsumedTokenStore | None = None,
+    redis_client: redis.Redis[Any] | None = None,
 ) -> FastAPI:
     """Create the MCP Gateway FastAPI application."""
     cfg = settings or get_settings()
@@ -78,7 +160,17 @@ def create_app(
     else:
         audit = InMemoryAuditLogger()
     tool_handlers = handlers or build_default_handlers()
-    jti_store: ConsumedTokenStore = consumed_store or InMemoryConsumedTokenStore()
+
+    r_client: redis.Redis[Any] | None = redis_client
+    if r_client is None and os.getenv("REDIS_URL"):
+        r_client = redis.Redis.from_url(os.environ["REDIS_URL"])
+
+    if consumed_store is not None:
+        jti_store: ConsumedTokenStore = consumed_store
+    elif r_client is not None:
+        jti_store = RedisConsumedTokenStore(r_client)
+    else:
+        jti_store = InMemoryConsumedTokenStore()
     send_timestamps: dict[str, list[float]] = {}
 
     is_prod = os.getenv("TS_ENV", "development").lower() == "production"
@@ -188,16 +280,16 @@ def create_app(
         if handler is None:
             raise HTTPException(status_code=404, detail=f"Unknown tool: {req.tool_name}")
 
+        call_args = dict(req.arguments)
         if req.tool_name == "email.send":
-            validate_email_send_args(req.arguments)
-            now_ts = time.time()
-            recent = [t for t in send_timestamps.get(auth_agent_id, []) if now_ts - t < 3600]
-            if len(recent) >= _MAX_EMAILS_PER_HOUR:
+            validate_email_send_args(call_args)
+            if not _check_and_record_email_rate(auth_agent_id, r_client, send_timestamps):
                 raise HTTPException(status_code=429, detail="Hourly email send rate cap reached")
-            recent.append(now_ts)
-            send_timestamps[auth_agent_id] = recent
+        elif req.tool_name == "accounting.create_draft_invoice":
+            # Safety invariant: accounting remains draft-only.
+            call_args["status"] = "draft"
 
-        result = await handler(req.arguments)
+        result = await handler(call_args)
         audit.record(
             trace_id=req.trace_id,
             agent_id=auth_agent_id,

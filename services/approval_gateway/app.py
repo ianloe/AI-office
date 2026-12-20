@@ -15,12 +15,14 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from services.approval_gateway.executor import execute_approved_action
 from services.approval_gateway.store import (
     ApprovalStore,
     InMemoryApprovalStore,
     PostgresApprovalStore,
 )
 from services.mcp_gateway.tokens import issue_approval_token, payload_sha256
+from ts_agent_core.actions import resolve_action_spec
 from ts_agent_core.audit import AuditLogger, InMemoryAuditLogger
 from ts_agent_core.http_hardening import apply_fastapi_hardening
 from ts_agent_core.logging import configure_logging, get_logger
@@ -90,6 +92,9 @@ def create_app(
     store: ApprovalStore | None = None,
     *,
     start_expiry_loop: bool = False,
+    start_executor_loop: bool = False,
+    mcp_gateway_url: str | None = None,
+    mcp_http: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     """Create authenticated Approval Gateway FastAPI application."""
     if audit_logger is not None:
@@ -112,16 +117,38 @@ def create_app(
             with suppress(Exception):
                 approval_store.expire_stale(datetime.now(tz=SGT))
 
+    async def _executor_worker() -> None:
+        # On startup, flag any rows stuck in executing >60s as outcome_unknown (never retry).
+        with suppress(Exception):
+            cutoff = datetime.now(tz=SGT) - timedelta(seconds=60)
+            approval_store.mark_stale_executing_unknown(cutoff)
+        while True:
+            await asyncio.sleep(2.0)
+            with suppress(Exception):
+                approved_items = approval_store.list(status=ApprovalStatus.APPROVED.value)
+                for item in approved_items:
+                    spec = resolve_action_spec(str(item["action_type"]))
+                    if spec and spec.executable:
+                        await execute_approved_action(
+                            approval_id=item["approval_id"],
+                            store=approval_store,
+                            audit=audit,
+                            mcp_gateway_url=mcp_gateway_url,
+                            mcp_http=mcp_http,
+                        )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> Any:
-        task: asyncio.Task[None] | None = None
+        tasks: list[asyncio.Task[None]] = []
         if start_expiry_loop:
-            task = asyncio.create_task(_expiry_worker())
+            tasks.append(asyncio.create_task(_expiry_worker()))
+        if start_executor_loop:
+            tasks.append(asyncio.create_task(_executor_worker()))
         yield
-        if task is not None:
-            task.cancel()
+        for t in tasks:
+            t.cancel()
             with suppress(asyncio.CancelledError):
-                await task
+                await t
 
     is_prod = os.getenv("TS_ENV", "development").lower() == "production"
     application = FastAPI(
@@ -164,37 +191,51 @@ def create_app(
         if decision not in (ApprovalStatus.APPROVED, ApprovalStatus.REJECTED):
             raise HTTPException(status_code=400, detail="Decision must be approved or rejected")
 
-        final_payload = edited_payload or record["draft_payload"]
-        updates: dict[str, Any] = {
-            "edited_payload": edited_payload,
-            "status": decision.value,
-            "reviewer": server_reviewer,
-            "review_note": review_note,
-            "resolved_at": now.isoformat(),
-        }
-        approval_store.update(approval_id, updates)
-        record.update(updates)
+        final_payload = (
+            edited_payload if edited_payload is not None else record["draft_payload"]
+        )
+        final_hash = payload_sha256(final_payload)
+        spec = resolve_action_spec(str(record["action_type"]))
+        resolved_tool = spec.mcp_tool if spec and spec.mcp_tool else record["action_type"]
+
+        decided = approval_store.decide_atomic(
+            approval_id,
+            status=decision.value,
+            reviewer=server_reviewer,
+            review_note=review_note,
+            edited_payload=edited_payload,
+            final_payload=final_payload,
+            final_payload_hash=final_hash,
+            mcp_tool=resolved_tool if spec and spec.executable else None,
+            resolved_at=now,
+        )
+        if decided is None:
+            latest = approval_store.get(approval_id)
+            cur_status = latest["status"] if latest else "unknown"
+            raise HTTPException(status_code=409, detail=f"Approval already {cur_status}")
 
         if decision == ApprovalStatus.APPROVED:
-            record["approval_token"] = issue_approval_token(
+            decided["approval_token"] = issue_approval_token(
                 approval_id=approval_id,
-                agent_id=record["agent_id"],
-                tool_name=record["action_type"],
+                agent_id=decided["agent_id"],
+                tool_name=resolved_tool,
                 arguments=final_payload,
             )
 
         audit.record(
-            trace_id=record["trace_id"],
-            agent_id=record["agent_id"],
+            trace_id=decided["trace_id"],
+            agent_id=decided["agent_id"],
             event_type="approval",
             action=f"decision_{decision.value}",
             payload={
                 "approval_id": approval_id,
                 "reviewer": server_reviewer,
                 "edited": edited_payload is not None,
+                "final_payload_hash": final_hash,
+                "mcp_tool": resolved_tool if spec and spec.executable else None,
             },
         )
-        return record
+        return decided
 
     @application.get("/health")
     async def health() -> dict[str, str]:
@@ -213,21 +254,30 @@ def create_app(
         approval_id = str(uuid4())
         now = datetime.now(tz=SGT)
         expires_at = now + timedelta(hours=req.expires_in_hours)
+        resolved_spec = resolve_action_spec(req.action_type)
         record: dict[str, Any] = {
             "approval_id": approval_id,
             "task_id": str(req.task_id) if req.task_id else None,
             "trace_id": req.trace_id,
             "agent_id": req.agent_id,
             "action_type": req.action_type,
+            "mcp_tool": resolved_spec.mcp_tool if resolved_spec else None,
             "autonomy_level": req.autonomy_level.value,
             "summary": req.summary,
             "draft_payload": req.draft_payload,
             "edited_payload": None,
+            "final_payload": None,
+            "final_payload_hash": None,
             "payload_hash": payload_sha256(req.draft_payload),
             "status": ApprovalStatus.PENDING.value,
             "reviewer": None,
             "review_note": None,
             "approval_token": None,  # nosec B105
+            "execution_key": None,
+            "claimed_at": None,
+            "executed_at": None,
+            "execution_result": None,
+            "execution_error": None,
             "expires_at": expires_at.isoformat(),
             "created_at": now.isoformat(),
             "resolved_at": None,
@@ -271,12 +321,40 @@ def create_app(
     ) -> dict[str, Any]:
         _verify_bearer(authorization, "APPROVAL_REVIEWER_TOKEN")
         # Server-derived reviewer identity; body.reviewer is intentionally ignored.
-        return _apply_decision(
+        resolved = _apply_decision(
             approval_id=approval_id,
             decision=body.decision,
             server_reviewer="Ian Loe (Dashboard)",
             review_note=body.review_note,
             edited_payload=body.edited_payload,
+        )
+        if body.decision == ApprovalStatus.APPROVED and start_executor_loop:
+            exec_res = await execute_approved_action(
+                approval_id=approval_id,
+                store=approval_store,
+                audit=audit,
+                mcp_gateway_url=mcp_gateway_url,
+                mcp_http=mcp_http,
+            )
+            latest = approval_store.get(approval_id)
+            if latest is not None:
+                latest["approval_token"] = resolved.get("approval_token")
+                latest["execution"] = exec_res
+                return latest
+        return resolved
+
+    @application.post("/approvals/{approval_id}/execute")
+    async def execute_approval(
+        approval_id: str,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _verify_bearer(authorization, "APPROVAL_REVIEWER_TOKEN")
+        return await execute_approved_action(
+            approval_id=approval_id,
+            store=approval_store,
+            audit=audit,
+            mcp_gateway_url=mcp_gateway_url,
+            mcp_http=mcp_http,
         )
 
     @application.post("/approvals/expire")
@@ -334,4 +412,7 @@ def create_app(
     return application
 
 
-app = create_app()
+app = create_app(
+    start_expiry_loop=os.getenv("EXPIRY_LOOP_ENABLED", "true").lower() == "true",
+    start_executor_loop=os.getenv("EXECUTOR_ENABLED", "true").lower() == "true",
+)

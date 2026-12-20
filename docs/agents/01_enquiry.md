@@ -15,7 +15,7 @@ Monitors the shared Tactics Solutions inbox (consulting, training, speaking, med
 ## Tools (via `mcp-gateway`)
 - `email.list_unread` (read-only, `L3`)
 - `email.read_message` (read-only, `L3`)
-- `email.send` (requires `approval_token`, `L1`)
+- Note: `enquiry` deliberately holds **no** outbound send tool (`email.send` is executed only by `action_executor` after explicit human approval).
 
 ## Autonomy Level
 - `read_inbox`, `classify_enquiry`: `L3`

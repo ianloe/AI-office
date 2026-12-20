@@ -57,6 +57,35 @@ class BaseAgent(ABC):
         )
         self.log = get_logger(f"agent.{agent_id}", agent_id=agent_id)
 
+    def _persist_usage_row(self, resp: LLMResponse) -> None:
+        """Best-effort insert into Postgres agent_usage table when DATABASE_URL is set."""
+        db_url = os.getenv("DATABASE_URL")
+        if not db_url:
+            return
+        try:
+            import psycopg
+
+            with psycopg.connect(db_url) as conn, conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO agent_usage (
+                        agent_id, provider, model, input_tokens, output_tokens, cost_sgd
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        self.agent_id,
+                        resp.provider,
+                        resp.model,
+                        resp.input_tokens,
+                        resp.output_tokens,
+                        resp.cost_sgd,
+                    ),
+                )
+                conn.commit()
+        except Exception:
+            pass
+
     async def call_llm(
         self,
         *,
@@ -92,6 +121,7 @@ class BaseAgent(ABC):
                         resp.input_tokens + resp.output_tokens,
                         resp.cost_sgd,
                     )
+                self._persist_usage_row(resp)
                 self.audit.record(
                     trace_id=trace_id,
                     agent_id=self.agent_id,

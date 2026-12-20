@@ -327,3 +327,59 @@ class LLMClient:
             model=resp.model,
         ).inc(resp.cost_sgd)
         return resp
+
+
+def deterministic_embedding(text: str, dims: int = 1536) -> list[float]:
+    """Deterministic unit-norm fallback embedding for offline/mock environments."""
+    import hashlib
+    import math
+
+    vec = [0.0] * dims
+    tokens = text.lower().split() or [""]
+    for tok in tokens:
+        digest = hashlib.sha256(tok.encode("utf-8")).digest()
+        idx = int.from_bytes(digest[:4], "big") % dims
+        sign = 1.0 if (digest[4] & 1) == 0 else -1.0
+        vec[idx] += sign
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return [round(v / norm, 6) for v in vec]
+
+
+async def embed_text(
+    text: str,
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+) -> list[float]:
+    """Generate a 1536-dim embedding via OpenAI-compatible /embeddings or mock fallback."""
+    prov = (provider or os.getenv("EMBEDDING_PROVIDER") or "mock").lower().strip()
+    if prov == "mock":
+        return deterministic_embedding(text)
+    key = (
+        api_key
+        or os.getenv("EMBEDDING_API_KEY")
+        or os.getenv("OPENAI_API_KEY")
+        or os.getenv("OPENROUTER_API_KEY")
+        or os.getenv("LLM_API_KEY")
+        or ""
+    ).strip()
+    if not key:
+        return deterministic_embedding(text)
+    url = (
+        base_url
+        or os.getenv("EMBEDDING_BASE_URL")
+        or _PROVIDER_DEFAULT_BASE_URLS.get(prov, "https://api.openai.com/v1")
+    ).rstrip("/")
+    emb_model = model or os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await client.post(
+            f"{url}/embeddings",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            json={"model": emb_model, "input": text[:8000]},
+        )
+        resp.raise_for_status()
+        data: dict[str, Any] = resp.json()
+    embedding: list[float] = [float(x) for x in data["data"][0]["embedding"]]
+    return embedding

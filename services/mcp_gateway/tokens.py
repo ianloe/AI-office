@@ -74,6 +74,7 @@ def issue_approval_token(
     tool_name: str,
     arguments: dict[str, Any],
     ttl_seconds: int | None = None,
+    requester_agent: str | None = None,
 ) -> str:
     """Issue a v1.<payload>.<sig> token bound to agent, tool_name, and arguments hash."""
     secret = require_secret("APPROVAL_GATEWAY_SECRET", min_length=32).encode("utf-8")
@@ -81,7 +82,7 @@ def issue_approval_token(
         os.getenv("APPROVAL_TOKEN_TTL_SECONDS", "3600")
     )
     now = int(time.time())
-    claims = {
+    claims: dict[str, Any] = {
         "v": 1,
         "jti": uuid4().hex,
         "approval_id": approval_id,
@@ -91,6 +92,8 @@ def issue_approval_token(
         "iat": now,
         "exp": now + ttl,
     }
+    if requester_agent:
+        claims["requester_agent"] = requester_agent
     encoded_claims = _b64u_encode(
         json.dumps(claims, sort_keys=True, separators=(",", ":")).encode("utf-8")
     )

@@ -37,9 +37,12 @@ class TaskStatus(StrEnum):
 class ApprovalStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
+    EXECUTING = "executing"
+    EXECUTED = "executed"
+    EXECUTION_FAILED = "execution_failed"
+    OUTCOME_UNKNOWN = "outcome_unknown"
     REJECTED = "rejected"
     EXPIRED = "expired"
-    EXECUTED = "executed"
 
 
 class TaskMessage(BaseModel):

@@ -119,3 +119,54 @@ class MessageBus:
     def ack(self, agent_id: str, msg_id: str, group: str = "workers") -> None:
         """Acknowledge successful processing of a message."""
         self.redis.xack(stream_name(agent_id), group, msg_id)  # type: ignore[no-untyped-call]
+
+    def publish_dlq(self, message: TaskMessage, reason: str) -> str:
+        """Route a failed or poison TaskMessage to the dead-letter stream."""
+        entry_id = self.redis.xadd(
+            DLQ_STREAM,
+            {"reason": reason, "payload": message.model_dump_json()},
+        )
+        return str(entry_id)
+
+    def reclaim_stale(
+        self,
+        agent_id: str,
+        consumer_name: str,
+        group: str = "workers",
+        min_idle_ms: int = 60_000,
+        count: int = 5,
+    ) -> list[tuple[str, TaskMessage]]:
+        """Reclaim pending entries left behind after an agent crash using XAUTOCLAIM."""
+        self.ensure_group(agent_id, group)
+        try:
+            res = self.redis.xautoclaim(
+                stream_name(agent_id),
+                group,
+                consumer_name,
+                min_idle_ms,
+                start_id="0-0",
+                count=count,
+            )
+        except Exception:
+            return []
+        entries = res[1] if isinstance(res, (list, tuple)) and len(res) >= 2 else []
+        tasks: list[tuple[str, TaskMessage]] = []
+        for entry_id, fields in entries:
+            decoded_id = entry_id.decode() if isinstance(entry_id, bytes) else str(entry_id)
+            raw = fields.get(b"payload") or fields.get("payload")
+            if raw is None:
+                self.ack(agent_id, decoded_id, group)
+                continue
+            raw_str = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+            try:
+                task = TaskMessage.model_validate_json(raw_str)
+            except Exception:
+                self.redis.xadd(DLQ_STREAM, {"reason": "malformed_json", "raw": raw_str})
+                self.ack(agent_id, decoded_id, group)
+                continue
+            if not verify_task_message(task):
+                self.redis.xadd(DLQ_STREAM, {"reason": "invalid_signature", "payload": raw_str})
+                self.ack(agent_id, decoded_id, group)
+                continue
+            tasks.append((decoded_id, task))
+        return tasks

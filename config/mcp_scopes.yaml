@@ -66,3 +66,12 @@ agent_scopes:
   knowledge:
     - drive.list_files
     - drive.upload_file
+  # Internal executor identity used solely by approval-gateway after human approval.
+  # Every tool in this list has requires_approval: true and requires a valid single-use v1 token.
+  action_executor:
+    - email.send
+    - calendar.create_event
+    - crm.upsert_record
+    - drive.upload_file
+    - accounting.create_draft_invoice
+    - accounting.log_expense

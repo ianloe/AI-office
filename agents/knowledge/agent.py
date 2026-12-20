@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import psycopg
+
 from ts_agent_core.base_agent import BaseAgent
+from ts_agent_core.llm import embed_text
 from ts_agent_core.models import TaskMessage
 
 SGT = ZoneInfo("Asia/Singapore")
@@ -38,9 +43,10 @@ def build_standard_filename(
 class KnowledgeAgent(BaseAgent):
     """Files documents to Drive with standard naming and manages client-isolated KB."""
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(self, *, database_url: str | None = None, **kwargs: Any) -> None:
         super().__init__(agent_id="knowledge", system_prompt=KNOWLEDGE_PROMPT, **kwargs)
         self.kb_store: list[dict[str, Any]] = []
+        self._db_url = database_url if database_url is not None else os.getenv("DATABASE_URL")
 
     async def handle_task(self, task: TaskMessage) -> dict[str, Any]:
         if task.task_type == "file_document":
@@ -73,13 +79,39 @@ class KnowledgeAgent(BaseAgent):
             visibility = str(task.payload.get("visibility", "client_confidential"))
             if not client_id:
                 return {"status": "rejected", "reason": "client_id_required"}
+            title = str(task.payload.get("title", ""))
+            content = str(task.payload.get("content", ""))
             entry = {
                 "client_id": client_id,
                 "visibility": visibility,
-                "title": str(task.payload.get("title", "")),
-                "content": str(task.payload.get("content", "")),
+                "title": title,
+                "content": content,
             }
-            self.kb_store.append(entry)
+            if self._db_url:
+                vec = await embed_text(f"{title}\n{content}")
+                vec_lit = "[" + ",".join(str(v) for v in vec) + "]"
+                with psycopg.connect(self._db_url) as conn, conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO kb_documents (
+                            client_id, visibility, title, source_path,
+                            content, metadata, embedding
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::vector)
+                        """,
+                        (
+                            client_id,
+                            visibility,
+                            title,
+                            task.payload.get("source_path"),
+                            content,
+                            json.dumps(task.payload.get("metadata", {}), default=str),
+                            vec_lit,
+                        ),
+                    )
+                    conn.commit()
+            else:
+                self.kb_store.append(entry)
             return {"status": "indexed", "client_id": client_id, "visibility": visibility}
 
         if task.task_type == "search_kb":
@@ -87,6 +119,32 @@ class KnowledgeAgent(BaseAgent):
             query = str(task.payload.get("query", "")).lower()
             if not requester_client:
                 return {"status": "rejected", "reason": "client_id_scope_required"}
+            if self._db_url:
+                q_vec = await embed_text(query)
+                q_lit = "[" + ",".join(str(v) for v in q_vec) + "]"
+                with psycopg.connect(self._db_url) as conn, conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT doc_id, client_id, visibility, title, content
+                        FROM kb_documents
+                        WHERE (client_id = %s OR visibility = 'public_template')
+                        ORDER BY embedding <=> %s::vector
+                        LIMIT 10
+                        """,
+                        (requester_client, q_lit),
+                    )
+                    rows = cur.fetchall()
+                results = [
+                    {
+                        "doc_id": str(r[0]),
+                        "client_id": r[1],
+                        "visibility": r[2],
+                        "title": r[3],
+                        "content": r[4],
+                    }
+                    for r in rows
+                ]
+                return {"status": "ok", "results": results, "count": len(results)}
             # Strict tenant isolation: only matching client_id or public_template
             results = [
                 doc
